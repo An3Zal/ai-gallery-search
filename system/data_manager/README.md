@@ -1,0 +1,165 @@
+# data_manager: 내부 시스템 및 데이터 관리
+
+담당: 김민혁 · 브랜치 `feature/data-system` · 스키마 버전 `1.0`
+
+사진 등록부터 분석, 분류, 저장, 조회, 삭제까지 처리합니다. 다른 팀원은 **아래 함수 5개만** 쓰면 됩니다.
+지금은 **Mock 모드**라서 OpenAI Vision, 분류 모델, Vector Store 없이도 전부 동작합니다.
+
+```bash
+pip install -r requirements.txt
+python scripts/make_mock_data.py --reset   # 가짜 사진 18장 생성 + 등록
+```
+
+---
+
+## 1. 카테고리
+
+| 값 | 설명 |
+| --- | --- |
+| `음식` | 음식, 카페, 디저트, 식당, 메뉴판 |
+| `여행` | 여행지 풍경, 숙소, 교통, 예약 화면 |
+| `정보` | 학습 자료, 일정, 레시피, 기프티콘/쿠폰 등 글이 중심인 이미지 |
+| `패션` | 옷, 신발, 가방, 코디, 쇼핑몰 상품 |
+| `미분류` | 모델 신뢰도가 0.5 미만일 때 (셀카, 반려동물 등) |
+
+- 카테고리는 `system/data_manager/config.py`의 `CATEGORIES`에만 정의돼 있어요. **값을 코드에 직접 쓰지 말고 불러 쓰세요.**
+  ```python
+  from system.data_manager.config import CATEGORIES, ALL_CATEGORIES
+  ```
+- 카테고리가 바뀌면 `config.py`를 수정한 뒤 `python scripts/reclassify_all.py`를 실행하면 돼요.
+
+## 2. 폴더 구조
+
+```
+recall/
+├── system/data_manager/   # 이 모듈
+├── scripts/               # make_mock_data.py, reclassify_all.py
+├── models/                # 모델 팀 전달 파일 (.pkl / .pt)
+└── data/                  # 자동 생성 (git 제외)
+    ├── images/            # {photo_id}.jpg  전처리된 사진 (긴 변 1024px, JPEG)
+    ├── metadata/          # {photo_id}.json 사진별 전체 정보
+    └── index.json         # 전체 사진 요약 (목록 조회용)
+```
+
+## 3. 사진 정보(PhotoRecord) JSON 형식
+
+```json
+{
+  "photo_id": "3f9c2e1ab7d4",
+  "file_name": "IMG_0012.jpg",
+  "image_path": "data/images/3f9c2e1ab7d4.jpg",
+  "file_hash": "3f9c2e1ab7d4...(SHA-256 64자)",
+  "width": 768,
+  "height": 1024,
+  "registered_at": "2026-11-28T16:20:00",
+  "taken_at": "2026-10-03T13:22:00",
+  "location": {"lat": 37.5665, "lon": 126.978},
+  "is_screenshot": false,
+  "description": "흰 접시에 놓인 딸기 생크림 케이크 한 조각, 카페 디저트",
+  "keywords": ["딸기", "케이크", "생크림", "디저트", "카페"],
+  "ocr_text": "",
+  "summary": "딸기 생크림 케이크",
+  "category": "음식",
+  "confidence": 0.87,
+  "vector_file_id": "file_abc123",
+  "schema_version": "1.0"
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 | 만드는 곳 |
+| --- | --- | :---: | --- | --- |
+| `photo_id` | str | ✓ | 파일 해시 앞 12자리. 같은 사진은 항상 같은 ID | 전처리 |
+| `file_name` | str | ✓ | 사용자가 올린 원래 파일명 | 입력 |
+| `image_path` | str | ✓ | 저장된 이미지 경로 (프로젝트 루트 기준) | 저장 |
+| `file_hash` | str | ✓ | SHA-256. 중복 확인용 | 전처리 |
+| `width`, `height` | int | ✓ | 저장된 이미지 크기 | 전처리 |
+| `registered_at` | str | ✓ | 등록 시각 (ISO 8601) | 저장 |
+| `taken_at` | str \| null | | 촬영 시각. EXIF 없으면 `null` (카톡 전송 사진 등) | EXIF |
+| `location` | obj \| null | | `{"lat", "lon"}`. 없으면 `null` | EXIF |
+| `is_screenshot` | bool | ✓ | 스크린샷 추정 여부 | 전처리 |
+| `description` | str | ✓ | 검색용 사진 설명 | Vision |
+| `keywords` | list[str] | ✓ | 검색 키워드 5~10개 | Vision |
+| `ocr_text` | str | ✓ | 사진 속 글자. 없으면 `""` | Vision |
+| `summary` | str | ✓ | 화면용 한 줄 요약 (20자 이내) | Vision |
+| `category` | str | ✓ | 1번 표의 값 중 하나 | 분류 모델 |
+| `confidence` | float | ✓ | 0~1 | 분류 모델 |
+| `vector_file_id` | str \| null | | Vector Store 파일 ID | 검색 연동 |
+| `schema_version` | str | ✓ | 형식 버전 | 저장 |
+
+## 4. 제공 함수
+
+```python
+from system.data_manager import (
+    register_photo, get_photo, list_photos, delete_photo, classify_photo, PhotoError)
+```
+
+| 함수 | 입력 | 반환 | 실패 시 | 사용 |
+| --- | --- | --- | --- | --- |
+| `register_photo(file)` | Streamlit `UploadedFile`, 파일 경로, bytes | `{"photo_id", "is_duplicate", "record"}` | `PhotoError` | 박종완 |
+| `get_photo(photo_id)` | str | PhotoRecord + `abs_image_path` | `None` | 김서현, 박종완 |
+| `list_photos(category, date_from, date_to)` | 모두 선택. 날짜는 `"YYYY-MM-DD"`, 카테고리 `None`/`"전체"`는 전체 | 요약 목록 (최신 등록순) | 빈 리스트 | 박종완 |
+| `delete_photo(photo_id)` | str | `True` / 없으면 `False` | | 박종완 |
+| `classify_photo(photo_id)` | str | `{"photo_id", "category", "confidence"}` | `PhotoError` | 김서현 (Function Calling) |
+
+- `register_photo`는 같은 사진이 다시 들어오면 분석하지 않고 `is_duplicate=True`로 기존 정보를 돌려줘요. API 비용이 다시 들지 않아요.
+- `PhotoError`의 메시지는 화면에 그대로 띄워도 되게 썼어요.
+- 날짜 필터는 촬영일(`taken_at`) 기준이고, 없으면 등록일 기준이에요.
+- Function Calling용 도구 정의는 `api.CLASSIFY_PHOTO_TOOL`에 있어요.
+
+### 화면 예시 (박종완님)
+
+```python
+import streamlit as st
+from system.data_manager import register_photo, list_photos, PhotoError
+from system.data_manager.config import ALL_CATEGORIES
+
+files = st.file_uploader("사진 등록", accept_multiple_files=True)
+for f in files or []:
+    try:
+        res = register_photo(f)
+        st.toast("이미 등록된 사진" if res["is_duplicate"] else f"{res['record']['category']}로 분류됨")
+    except PhotoError as e:
+        st.error(str(e))
+
+for tab, cat in zip(st.tabs(["전체"] + ALL_CATEGORIES), ["전체"] + ALL_CATEGORIES):
+    with tab:
+        cols = st.columns(4)
+        for i, p in enumerate(list_photos(category=cat)):
+            cols[i % 4].image(p["abs_image_path"], caption=p["summary"])
+```
+
+## 5. 등록 흐름
+
+```
+register_photo(file)
+ ├─ 확장자 확인
+ ├─ SHA-256 해시 → photo_id  ── 이미 있으면 바로 반환 (중복)
+ ├─ EXIF 추출 (촬영 시각, 위치, 카메라)
+ ├─ 회전 보정 → RGB 변환 → 긴 변 1024px 축소 → JPEG
+ ├─ 스크린샷 판별
+ ├─ Vision 분석 (description, keywords, ocr_text, summary)   ← Mock
+ ├─ 분류 (description + keywords + ocr_text 텍스트)            ← Mock
+ ├─ 형식 검증 → 이미지, JSON, index 저장
+ └─ Vector Store 등록 (실패해도 사진 등록은 유지)               ← Mock
+```
+
+## 6. Mock → 실제 전환
+
+| 부분 | 파일 | 할 일 | config 플래그 |
+| --- | --- | --- | --- |
+| Vision | `analyzer.py` | `_analyze_with_openai()` 확인, `.env`에 `OPENAI_API_KEY` | `USE_MOCK_VISION` |
+| 분류 모델 | `classifier.py` | 모델 팀 파일을 `models/`에 넣고 `_load_model()` 파일명 수정 | `USE_MOCK_CLASSIFIER` |
+| Vector Store | `vector_store.py` | 검색 팀 함수와 연결 | `USE_MOCK_VECTOR_STORE` |
+
+## 7. 다른 팀과의 약속
+
+- **모델학습/평가 팀**
+  - TF-IDF 입력 텍스트는 `schema.classification_text()`와 **똑같이** 만들어 주세요 (`description + " " + keywords + " " + ocr_text`).
+  - 학습용 텍스트는 `analyzer.VISION_PROMPT`로 분석한 결과를 써야 실제 서비스와 맞아요. 데이터 팀 사진이 모이면 이 모듈로 분석해서 전달할게요.
+  - 받을 것: 모델 파일, `classes_` 라벨 순서, 라이브러리 버전, 미분류 기준값 (현재 0.5).
+  - CNN을 쓴다면 입력 크기와 정규화 값도 알려 주세요.
+- **데이터수집/전처리 팀**
+  - 학습 이미지 전처리를 이 모듈과 맞춰 주세요: EXIF 회전 보정 → RGB → 긴 변 1024px → JPEG.
+  - 받을 것: 라벨링 규칙, 테스트 사진 100장 이상, 검색 평가용 "검색어와 정답 사진" 쌍.
+- **검색 (김서현님)**
+  - `vector_store.py`의 `add_to_vector_store(record) -> file_id`, `remove_from_vector_store(file_id)` 두 함수를 구현해 주시거나, 구현 위치를 알려 주세요.
