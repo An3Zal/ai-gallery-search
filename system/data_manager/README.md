@@ -163,10 +163,9 @@ register_photo(file)
 ## 7. 다른 팀과의 약속
 
 - **모델학습/평가 팀**
-  - TF-IDF 입력 텍스트는 `schema.classification_text()`와 **똑같이** 만들어 주세요 (`description + " " + keywords + " " + ocr_text`).
-  - 학습용 텍스트는 `analyzer.VISION_PROMPT`로 분석한 결과를 써야 실제 서비스와 맞아요. 데이터 팀 사진이 모이면 이 모듈로 분석해서 전달할게요.
-  - 받을 것: 모델 파일, `classes_` 라벨 순서, 라이브러리 버전, 미분류 기준값 (현재 0.5).
-  - CNN을 쓴다면 입력 크기와 정규화 값도 알려 주세요.
+  - 분류는 CNN(이미지 입력)으로 해요. 라벨은 데이터 팀 `labeling.py` 번호(0~4)를 그대로 따를게요.
+  - 받을 것: 모델 파일(.pt), 라벨 순서, torch 버전, 입력 전처리(`resize_image.py`의 `RESIZE_MODE`, 224×224), 정규화 값(mean/std), 미분류 기준값 (현재 0.5).
+  - Vision 분석 결과(description, keywords, ocr_text)는 검색 전용이라 학습에는 필요 없어요.
 - **데이터수집/전처리 팀**
   - 학습 이미지 전처리를 이 모듈과 맞춰 주세요: EXIF 회전 보정 → RGB → 긴 변 1024px → JPEG.
   - 받을 것: 라벨링 규칙, 테스트 사진 100장 이상, 검색 평가용 "검색어와 정답 사진" 쌍.

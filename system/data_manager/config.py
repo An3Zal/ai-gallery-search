@@ -47,7 +47,8 @@ SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic"}
 # API 키는 프로젝트 최상위 .env 의 OPENAI_API_KEY 에서 읽습니다 (코드에 쓰지 마세요).
 VISION_MODEL = "gpt-4.1-mini"
 VISION_IMAGE_DETAIL = "auto"           # "low" 로 바꾸면 비용↓, 작은 글자 OCR 정확도↓
-VISION_MAX_RETRIES = 2                 # 429·네트워크·5xx 오류 시 SDK 자동 재시도 횟수
+VISION_TEMPERATURE = 0.0               # 0 이면 같은 사진에 매번 비슷한 결과 (지어내기 감소)
+VISION_MAX_RETRIES = 2                # 429·네트워크·5xx 오류 시 SDK 자동 재시도 횟수
 VISION_TIMEOUT = 60.0                  # 요청 1건 제한 시간(초)
 
 # ── 개발 모드 ─────────────────────────────────────────────
