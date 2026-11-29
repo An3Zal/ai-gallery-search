@@ -9,8 +9,16 @@
 python -m venv .venv                        # 가상환경은 venv 사용 (conda X)
 .venv/Scripts/activate                     # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+copy .env.example .env                      # 실제 API 쓸 때만. .env 에 키 입력 (커밋 금지)
 python scripts/make_mock_data.py --reset   # 가짜 사진 22장 생성 + 등록
 ```
+
+| 스크립트 | 용도 |
+| --- | --- |
+| `scripts/make_mock_data.py --reset` | Mock 사진 22장 생성·등록 (`data/` 초기화) |
+| `scripts/reclassify_all.py` | 카테고리·모델이 바뀌었을 때 전체 재분류 (Vision 재호출 없음) |
+| `scripts/test_vision.py 사진.jpg` | 실제 Vision 단건 테스트. 저장 안 함, 비용 발생 |
+| `scripts/bulk_register.py 폴더 [--real] [--limit N]` | 폴더 사진 일괄 등록 + 장당 시간·토큰·예상 비용 측정. `--real`은 시작 전 확인 질문 |
 
 ---
 
