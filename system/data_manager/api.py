@@ -158,13 +158,39 @@ def classify_photo(photo_id: str) -> dict[str, Any]:
 
 
 def update_category(photo_id: str, result: dict[str, Any]) -> None:
-    """재분류 결과 저장 (scripts/reclassify_all.py 에서 사용)."""
+    """
+    재분류 결과 저장 (scripts/reclassify_all.py 에서 사용).
+    카테고리가 바뀌면 Vector Store 문서·attributes 도 함께 갱신합니다 (새 file_id 저장).
+    """
     record = storage.load_record(photo_id)
     if record is None:
         return
+    changed = record["category"] != result["category"]
     record["category"] = result["category"]
     record["confidence"] = result["confidence"]
     storage.save_record(record)
+    if not changed:
+        return
+    try:
+        record["vector_file_id"] = vector_store.update_vector_store(record)
+        storage.save_record(record)
+    except Exception as e:  # 검색 갱신 실패해도 카테고리 저장은 유지
+        print(f"[warn] Vector Store 갱신 실패 ({photo_id}): {e}")
+
+
+DETAIL_FIELDS = ("photo_id", "category", "taken_at", "location", "summary", "description", "ocr_text")
+
+
+def get_photo_detail(photo_id: str) -> dict[str, Any]:
+    """
+    챗봇용 사진 상세 정보 (Function Calling).
+    반환: {"photo_id", "category", "taken_at", "location", "summary", "description", "ocr_text"}
+    오류: PhotoError (없는 photo_id)
+    """
+    record = storage.load_record(photo_id)
+    if record is None:
+        raise PhotoError(f"사진을 찾을 수 없습니다: {photo_id}")
+    return {k: record.get(k) for k in DETAIL_FIELDS}
 
 
 # Function Calling 등록용 스키마 (김서현님 사용)
@@ -172,6 +198,20 @@ CLASSIFY_PHOTO_TOOL = {
     "type": "function",
     "name": "classify_photo",
     "description": "저장된 사진의 카테고리와 신뢰도를 분류 모델로 예측합니다.",
+    "parameters": {
+        "type": "object",
+        "properties": {"photo_id": {"type": "string", "description": "사진 ID"}},
+        "required": ["photo_id"],
+        "additionalProperties": False,
+    },
+    "strict": True,
+}
+
+GET_PHOTO_DETAIL_TOOL = {
+    "type": "function",
+    "name": "get_photo_detail",
+    "description": "사진 1장의 촬영일, 촬영 위치, 카테고리, 요약, 설명, 사진 속 글자(OCR)를 조회합니다. "
+                   "특정 사진에 대한 질문이나 후속 질문에 답할 때 사용합니다.",
     "parameters": {
         "type": "object",
         "properties": {"photo_id": {"type": "string", "description": "사진 ID"}},

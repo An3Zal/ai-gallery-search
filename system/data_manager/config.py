@@ -6,6 +6,7 @@ Re:Call 공통 설정 파일
 
     from system.data_manager.config import CATEGORIES
 """
+from datetime import timedelta, timezone
 from pathlib import Path
 
 # ── 카테고리 ──────────────────────────────────────────────
@@ -59,3 +60,6 @@ USE_MOCK_CLASSIFIER = True
 USE_MOCK_VECTOR_STORE = True
 
 SCHEMA_VERSION = "1.0"
+
+# 시간대 없는 날짜(EXIF 촬영일, 등록일)를 유닉스 시간으로 바꿀 때 기준 (한국 시간)
+LOCAL_TZ = timezone(timedelta(hours=9))

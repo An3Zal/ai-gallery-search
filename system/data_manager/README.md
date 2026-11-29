@@ -104,7 +104,7 @@ recall/
 
 ```python
 from system.data_manager import (
-    register_photo, get_photo, list_photos, delete_photo, classify_photo, PhotoError)
+    register_photo, get_photo, list_photos, delete_photo, classify_photo, get_photo_detail, PhotoError)
 ```
 
 | 함수 | 입력 | 반환 | 실패 시 | 사용 |
@@ -114,11 +114,12 @@ from system.data_manager import (
 | `list_photos(category, date_from, date_to)` | 모두 선택. 날짜는 `"YYYY-MM-DD"`, 카테고리 `None`/`"전체"`는 전체 | 요약 목록 (최신 등록순) | 빈 리스트 | 박종완 |
 | `delete_photo(photo_id)` | str | `True` / 없으면 `False` | | 박종완 |
 | `classify_photo(photo_id)` | str | `{"photo_id", "category", "confidence"}` | `PhotoError` | 김서현 (Function Calling) |
+| `get_photo_detail(photo_id)` | str | `{"photo_id", "category", "taken_at", "location", "summary", "description", "ocr_text"}` | `PhotoError` | 김서현 (Function Calling) |
 
 - `register_photo`는 같은 사진이 다시 들어오면 분석하지 않고 `is_duplicate=True`로 기존 정보를 돌려줘요. API 비용이 다시 들지 않아요.
 - `PhotoError`의 메시지는 화면에 그대로 띄워도 되게 썼어요.
 - 날짜 필터는 촬영일(`taken_at`) 기준이고, 없으면 등록일 기준이에요.
-- Function Calling용 도구 정의는 `api.CLASSIFY_PHOTO_TOOL`에 있어요.
+- Function Calling용 도구 정의는 `CLASSIFY_PHOTO_TOOL`, `GET_PHOTO_DETAIL_TOOL`에 있어요 (Responses API 형식, `strict: True`).
 
 ### 화면 예시 (박종완님)
 
@@ -154,7 +155,7 @@ register_photo(file)
  ├─ Vision 분석 (description, keywords, ocr_text, summary)   ← 실제 연동 완료 (기본 Mock)
  ├─ 분류 (description + keywords + ocr_text 텍스트)            ← Mock
  ├─ 형식 검증 → 이미지, JSON, index 저장
- └─ Vector Store 등록 (실패해도 사진 등록은 유지)               ← Mock
+ └─ 검색 문서 생성 → Vector Store 등록 (실패해도 사진 등록은 유지) ← Mock
 ```
 
 ## 6. Mock → 실제 전환
@@ -163,7 +164,7 @@ register_photo(file)
 | --- | --- | --- | --- |
 | Vision | `analyzer.py` | ✅ 연동 완료. `.env`에 `OPENAI_API_KEY=...` 넣고 플래그를 `False`로. 모델·detail·재시도는 config의 `VISION_*`. 단건 확인: `python scripts/test_vision.py 사진.jpg` (저장 안 함, 비용 발생) | `USE_MOCK_VISION` |
 | 분류 모델 | `classifier.py` | 모델 팀 파일을 `models/`에 넣고 `_load_model()` 파일명 수정 | `USE_MOCK_CLASSIFIER` |
-| Vector Store | `vector_store.py` | 검색 팀 함수와 연결 | `USE_MOCK_VECTOR_STORE` |
+| Vector Store | `vector_store.py` | 문서 생성은 완료. 검색 쪽 `system/search/vector_store.py`가 생기면 플래그를 `False`로 | `USE_MOCK_VECTOR_STORE` |
 
 - Vision 실패(키 없음, 429, 네트워크, 응답 파싱 실패)는 `register_photo`에서 `PhotoError("이미지 분석에 실패했습니다: ...")`로 나와요. 429·네트워크·5xx는 SDK가 자동으로 `VISION_MAX_RETRIES`번 재시도합니다.
 - Vision은 카테고리를 판단하지 않아요. 분류는 분류 모델 담당입니다.
@@ -177,5 +178,13 @@ register_photo(file)
 - **데이터수집/전처리 팀**
   - 학습 이미지 전처리를 이 모듈과 맞춰 주세요: EXIF 회전 보정 → RGB → 긴 변 1024px → JPEG.
   - 받을 것: 라벨링 규칙, 테스트 사진 100장 이상, 검색 평가용 "검색어와 정답 사진" 쌍.
-- **검색 (김서현님)**
-  - `vector_store.py`의 `add_to_vector_store(record) -> file_id`, `remove_from_vector_store(file_id)` 두 함수를 구현해 주시거나, 구현 위치를 알려 주세요.
+- **검색 (김서현님)** · 2026-11-29 합의
+  - 데이터 쪽이 `vector_store.build_search_document(record)`로 검색 문서를 만들어 넘겨요.
+    `{"file_name": "{photo_id}.txt", "text": str, "attributes": dict}`
+  - 문서 내용: photo_id, 카테고리, 촬영일(없으면 "없음"), 등록일, 촬영 위치(위도·경도, 있을 때만), 요약, 설명, 키워드, 사진 속 글자
+  - attributes: `photo_id`, `category`, `has_taken_at`, `registered_ts`, `is_screenshot`, `taken_ts`(촬영일 있을 때만). 시간은 한국 시간 기준 유닉스 초
+  - 검색 쪽(`system/search/vector_store.py`)이 구현할 함수
+    - `add_to_vector_store(document) -> file_id`
+    - `update_vector_store(file_id, document) -> 새 file_id` (문서·attributes 함께 재등록, 재분류로 카테고리가 바뀔 때 데이터 쪽이 호출)
+    - `remove_from_vector_store(file_id)`
+  - 챗봇 도구: `search_photos` 반환은 `[{"photo_id", "summary", "score"}]`
