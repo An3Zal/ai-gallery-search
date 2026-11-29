@@ -17,7 +17,8 @@ from . import config
 _MOCK_RULES = {
     "음식": ["케이크", "라멘", "메뉴판", "디저트", "카페", "맛집", "음식", "식당", "한식", "커피"],
     "여행": ["여행", "바다", "해변", "호텔", "숙소", "관광", "야경", "항공", "제주", "오사카"],
-    "정보": ["강의", "공부", "레시피", "일정", "슬라이드", "문서", "기프티콘", "바코드", "쿠폰", "블로그"],
+    "정보": ["강의", "공부", "레시피", "일정", "슬라이드", "문서", "블로그", "요리법"],
+    "쿠폰": ["기프티콘", "바코드", "쿠폰", "교환권", "유효기간", "할인권"],
     "패션": ["코트", "옷", "신발", "운동화", "스니커즈", "코디", "패션", "니트", "청바지", "가방"],
 }
 
@@ -51,9 +52,23 @@ def _load_model() -> Any:
     return joblib.load(config.MODEL_DIR / "tfidf_logreg.pkl")
 
 
+def to_category(label: int | str) -> str:
+    """모델 출력 라벨(정수 0~4 또는 영어 이름 "coupon" 등)을 한국어 카테고리로 바꿉니다."""
+    if isinstance(label, str) and label in config.CATEGORIES:
+        return label
+    if isinstance(label, str) and not label.isdigit():
+        if label not in config.CATEGORY_DISPLAY:
+            raise ValueError(f"알 수 없는 라벨: {label}")
+        return config.CATEGORY_DISPLAY[label]
+    index = int(label)  # numpy 정수, "4" 같은 문자열 숫자 포함
+    if not 0 <= index < len(config.LABEL_NAMES):
+        raise ValueError(f"알 수 없는 라벨 번호: {index}")
+    return config.CATEGORY_DISPLAY[config.LABEL_NAMES[index]]
+
+
 def _predict_with_model(text: str) -> dict[str, Any]:
-    """TODO: 모델 팀 predict() 규격에 맞춰 수정. 라벨 순서는 model.classes_ 로 확인."""
+    """TODO: 모델 팀 predict() 규격에 맞춰 수정. 라벨은 model.classes_ 를 to_category() 로 변환."""
     model = _load_model()
     proba = model.predict_proba([text])[0]
     idx = int(proba.argmax())
-    return {"category": str(model.classes_[idx]), "confidence": round(float(proba[idx]), 3)}
+    return {"category": to_category(model.classes_[idx]), "confidence": round(float(proba[idx]), 3)}

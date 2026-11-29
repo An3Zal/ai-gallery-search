@@ -6,23 +6,29 @@
 지금은 **Mock 모드**라서 OpenAI Vision, 분류 모델, Vector Store 없이도 전부 동작합니다.
 
 ```bash
+python -m venv .venv                        # 가상환경은 venv 사용 (conda X)
+.venv/Scripts/activate                     # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-python scripts/make_mock_data.py --reset   # 가짜 사진 18장 생성 + 등록
+python scripts/make_mock_data.py --reset   # 가짜 사진 22장 생성 + 등록
 ```
 
 ---
 
 ## 1. 카테고리
 
-| 값 | 설명 |
-| --- | --- |
-| `음식` | 음식, 카페, 디저트, 식당, 메뉴판 |
-| `여행` | 여행지 풍경, 숙소, 교통, 예약 화면 |
-| `정보` | 학습 자료, 일정, 레시피, 기프티콘/쿠폰 등 글이 중심인 이미지 |
-| `패션` | 옷, 신발, 가방, 코디, 쇼핑몰 상품 |
-| `미분류` | 모델 신뢰도가 0.5 미만일 때 (셀카, 반려동물 등) |
+데이터수집/전처리 팀 `labeling.py`의 라벨을 그대로 따릅니다. 저장·화면에는 한국어 값을 씁니다.
 
-- 카테고리는 `system/data_manager/config.py`의 `CATEGORIES`에만 정의돼 있어요. **값을 코드에 직접 쓰지 말고 불러 쓰세요.**
+| 라벨 번호 | 라벨 이름 | 값 (저장·화면) | 설명 |
+| :---: | --- | --- | --- |
+| 0 | `fashion` | `패션` | 옷, 신발, 가방, 코디, 쇼핑몰 상품 |
+| 1 | `food` | `음식` | 음식, 카페, 디저트, 식당, 메뉴판 |
+| 2 | `travel` | `여행` | 여행지 풍경, 숙소, 교통, 예약 화면 |
+| 3 | `information` | `정보` | 학습 자료, 일정, 레시피 등 글이 중심인 이미지 |
+| 4 | `coupon` | `쿠폰` | 기프티콘, 쿠폰, 교환권 바코드 |
+| | | `미분류` | 모델 신뢰도가 0.5 미만일 때 (셀카, 반려동물 등) |
+
+- 카테고리는 `system/data_manager/config.py`의 `LABEL_NAMES`, `CATEGORY_DISPLAY`에만 정의돼 있어요. **값을 코드에 직접 쓰지 말고 불러 쓰세요.**
+- 모델 출력(번호 `4`나 이름 `"coupon"`)은 `classifier.to_category()`가 한국어 값으로 바꿔요.
   ```python
   from system.data_manager.config import CATEGORIES, ALL_CATEGORIES
   ```
@@ -137,7 +143,7 @@ register_photo(file)
  ├─ EXIF 추출 (촬영 시각, 위치, 카메라)
  ├─ 회전 보정 → RGB 변환 → 긴 변 1024px 축소 → JPEG
  ├─ 스크린샷 판별
- ├─ Vision 분석 (description, keywords, ocr_text, summary)   ← Mock
+ ├─ Vision 분석 (description, keywords, ocr_text, summary)   ← 실제 연동 완료 (기본 Mock)
  ├─ 분류 (description + keywords + ocr_text 텍스트)            ← Mock
  ├─ 형식 검증 → 이미지, JSON, index 저장
  └─ Vector Store 등록 (실패해도 사진 등록은 유지)               ← Mock
@@ -147,9 +153,12 @@ register_photo(file)
 
 | 부분 | 파일 | 할 일 | config 플래그 |
 | --- | --- | --- | --- |
-| Vision | `analyzer.py` | `_analyze_with_openai()` 확인, `.env`에 `OPENAI_API_KEY` | `USE_MOCK_VISION` |
+| Vision | `analyzer.py` | ✅ 연동 완료. `.env`에 `OPENAI_API_KEY=...` 넣고 플래그를 `False`로. 모델·detail·재시도는 config의 `VISION_*`. 단건 확인: `python scripts/test_vision.py 사진.jpg` (저장 안 함, 비용 발생) | `USE_MOCK_VISION` |
 | 분류 모델 | `classifier.py` | 모델 팀 파일을 `models/`에 넣고 `_load_model()` 파일명 수정 | `USE_MOCK_CLASSIFIER` |
 | Vector Store | `vector_store.py` | 검색 팀 함수와 연결 | `USE_MOCK_VECTOR_STORE` |
+
+- Vision 실패(키 없음, 429, 네트워크, 응답 파싱 실패)는 `register_photo`에서 `PhotoError("이미지 분석에 실패했습니다: ...")`로 나와요. 429·네트워크·5xx는 SDK가 자동으로 `VISION_MAX_RETRIES`번 재시도합니다.
+- Vision은 카테고리를 판단하지 않아요. 분류는 분류 모델 담당입니다.
 
 ## 7. 다른 팀과의 약속
 

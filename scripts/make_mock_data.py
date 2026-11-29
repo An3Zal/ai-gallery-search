@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 from system.data_manager import config, register_photo  # noqa: E402
 
 COLORS = {"음식": (244, 162, 97), "여행": (42, 157, 143), "정보": (138, 145, 160),
-          "패션": (231, 111, 140), "미분류": (180, 180, 180)}
+          "패션": (231, 111, 140), "쿠폰": (233, 196, 106), "미분류": (180, 180, 180)}
 
 
 def fake_image(category: str, n: int) -> bytes:

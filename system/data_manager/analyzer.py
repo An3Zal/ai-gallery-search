@@ -1,38 +1,63 @@
 """
 이미지 분석 (OpenAI Vision)
 
-지금은 USE_MOCK_VISION=True 라서 가짜 결과를 돌려줍니다.
-실제 연동 시 _analyze_with_openai() 를 완성하고 config 값을 False 로 바꾸세요.
+config.USE_MOCK_VISION=True 이면 가짜 결과, False 이면 OpenAI Responses API 로 분석합니다.
+API 키는 프로젝트 최상위 .env 의 OPENAI_API_KEY 에서 읽습니다.
 
 반환 형식 (실제/가짜 동일):
     {"description": str, "keywords": list[str], "ocr_text": str, "summary": str}
+실패 시: RuntimeError (api.register_photo 가 PhotoError 로 바꿔서 화면에 보여 줌)
 """
 from __future__ import annotations
 
 import base64
 import json
+import os
 import random
 from typing import Any
 
 from . import config
 
-VISION_PROMPT = """너는 사용자의 갤러리 사진을 나중에 다시 찾기 쉽게 정리하는 도우미야.
-사진을 보고 아래 JSON 형식으로만 답해.
-- description: 사용자가 나중에 떠올릴 만한 구체적인 단어(음식 이름, 장소, 상품 종류, 색상 등)를 넣은 1~2문장
-- keywords: 검색에 쓸 핵심 단어 5~10개 (한국어 우선)
-- ocr_text: 사진 속 글자를 그대로. 없으면 빈 문자열
-- summary: 화면에 보여줄 20자 이내 한 줄 요약
+VISION_PROMPT = """너는 사용자의 갤러리 사진을 나중에 검색으로 다시 찾을 수 있게 정리하는 도우미야.
+사용자는 "제주에서 먹은 딸기 케이크", "호텔 예약 캡처"처럼 기억나는 단어로 검색해.
+그 단어들이 description 과 keywords 에 들어가야 검색에 걸려.
+
+- description: 1~2문장. 사진에 보이는 구체적인 것을 이름으로 쓴다.
+  음식·메뉴 이름, 상호·브랜드, 장소·지명, 상품 종류, 색상·재질,
+  화면 종류(영수증, 예약 확인, 강의 슬라이드, 쿠폰 바코드 등).
+  "음식", "물건", "사진"처럼 막연한 말 대신 "돈코츠 라멘", "베이지 울 코트"처럼 쓴다.
+- keywords: 검색어로 쓸 단어 5~10개. 한국어 우선. 사진 속 고유명사는 원래 표기(영어 등)도 함께 넣는다.
+  한 단어 또는 짧은 구로 쓰고 중복하지 않는다.
+- ocr_text: 사진 속 글자를 보이는 그대로 옮긴다. 줄바꿈은 공백으로. 글자가 없으면 빈 문자열.
+- summary: 갤러리 화면에 보여줄 20자 이내 한 줄 요약.
+
+규칙
+- 보이지 않는 것은 추측하지 않는다. 확실하지 않은 상호·지명·인물 이름은 쓰지 않는다.
+- 사진의 주제 분류(카테고리)는 별도 모델이 정한다. 너는 분류하지 말고 보이는 내용만 설명한다.
 """
 # ⚠️ 모델 팀 학습용 텍스트도 반드시 이 프롬프트로 만든 결과를 써야 합니다.
 
 REQUIRED_KEYS = ("description", "keywords", "ocr_text", "summary")
+
+# Structured Outputs(strict) 스키마: 4개 필드가 항상 나오도록 강제
+VISION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "description": {"type": "string"},
+        "keywords": {"type": "array", "items": {"type": "string"}},
+        "ocr_text": {"type": "string"},
+        "summary": {"type": "string"},
+    },
+    "required": list(REQUIRED_KEYS),
+    "additionalProperties": False,
+}
 
 
 def analyze_image(jpeg_bytes: bytes, hint: str | None = None) -> dict[str, Any]:
     """hint: Mock 모드에서 원하는 카테고리 결과를 강제로 만들 때 사용 (테스트용)."""
     if config.USE_MOCK_VISION:
         return _mock_analysis(hint)
-    return _analyze_with_openai(jpeg_bytes)
+    return analyze_image_with_usage(jpeg_bytes)[0]
 
 
 def _normalize(result: dict[str, Any]) -> dict[str, Any]:
@@ -47,27 +72,71 @@ def _normalize(result: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _analyze_with_openai(jpeg_bytes: bytes) -> dict[str, Any]:
-    """TODO: 실제 연동. openai 패키지와 OPENAI_API_KEY(.env) 필요."""
-    from openai import OpenAI  # 실제 모드에서만 import
+def _load_api_key() -> str:
+    """.env 에서 키를 읽습니다. 키 값은 절대 출력하지 않습니다."""
+    from dotenv import load_dotenv
 
-    client = OpenAI()
+    load_dotenv(config.PROJECT_ROOT / ".env")
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("OPENAI_API_KEY 가 없습니다. 프로젝트 최상위 .env 파일에 키를 넣어 주세요.")
+    return key
+
+
+def analyze_image_with_usage(jpeg_bytes: bytes) -> tuple[dict[str, Any], dict[str, int]]:
+    """
+    OpenAI Vision 으로 실제 분석합니다 (config 플래그와 무관하게 항상 API 호출).
+    반환: (분석 결과, {"input_tokens", "output_tokens", "total_tokens"})
+    """
+    import openai  # 실제 모드에서만 import (Mock 모드는 openai 미설치여도 동작)
+
+    # 429·연결 오류·타임아웃·5xx 는 SDK 가 지수 백오프로 자동 재시도합니다.
+    client = openai.OpenAI(api_key=_load_api_key(),
+                           max_retries=config.VISION_MAX_RETRIES,
+                           timeout=config.VISION_TIMEOUT)
     b64 = base64.b64encode(jpeg_bytes).decode()
-    resp = client.responses.create(
-        model="gpt-4.1-mini",  # 팀에서 사용할 모델로 변경
-        input=[{
-            "role": "user",
-            "content": [
-                {"type": "input_text", "text": VISION_PROMPT},
-                {"type": "input_image", "image_url": f"data:image/jpeg;base64,{b64}"},
-            ],
-        }],
-        text={"format": {"type": "json_object"}},
-    )
     try:
-        return _normalize(json.loads(resp.output_text))
-    except (json.JSONDecodeError, AttributeError) as e:
+        resp = client.responses.create(
+            model=config.VISION_MODEL,
+            input=[{
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": VISION_PROMPT},
+                    {"type": "input_image", "image_url": f"data:image/jpeg;base64,{b64}",
+                     "detail": config.VISION_IMAGE_DETAIL},
+                ],
+            }],
+            text={"format": {"type": "json_schema", "name": "photo_analysis",
+                             "schema": VISION_SCHEMA, "strict": True}},
+        )
+    except openai.AuthenticationError as e:
+        # 서버 메시지에 키 일부가 들어갈 수 있어 메시지를 붙이지 않음
+        raise RuntimeError("OpenAI API 키가 올바르지 않습니다. .env 의 OPENAI_API_KEY 를 확인해 주세요.") from e
+    except openai.RateLimitError as e:
+        raise RuntimeError("OpenAI 요청 한도를 넘었습니다(429). 잠시 후 다시 시도해 주세요.") from e
+    except (openai.APIConnectionError, openai.APITimeoutError) as e:
+        raise RuntimeError("OpenAI 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.") from e
+    except openai.APIStatusError as e:
+        raise RuntimeError(f"OpenAI 요청이 실패했습니다 (HTTP {e.status_code}): {e.message}") from e
+
+    if resp.status == "incomplete":
+        reason = resp.incomplete_details.reason if resp.incomplete_details else "unknown"
+        raise RuntimeError(f"Vision 응답이 중간에 끊겼습니다: {reason}")
+    text = resp.output_text
+    if not text:
+        refusals = [c.refusal for o in resp.output if o.type == "message"
+                    for c in o.content if c.type == "refusal"]
+        reason = refusals[0] if refusals else "빈 응답"
+        raise RuntimeError(f"Vision 이 분석을 거부했습니다: {reason}")
+    try:
+        result = _normalize(json.loads(text))
+    except (json.JSONDecodeError, AttributeError, TypeError) as e:
         raise RuntimeError(f"Vision 응답을 JSON으로 읽지 못했습니다: {e}") from e
+
+    u = resp.usage
+    usage = {"input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
+             "total_tokens": u.total_tokens} if u else {}
+    return result, usage
 
 
 # ── Mock ────────────────────────────────────────────────
@@ -85,7 +154,12 @@ MOCK_SAMPLES: dict[str, list[dict[str, Any]]] = {
     "정보": [
         {"description": "머신러닝 강의 슬라이드, 로지스틱 회귀 수식과 그래프", "keywords": ["머신러닝", "강의", "로지스틱 회귀", "공부", "슬라이드"], "ocr_text": "Logistic Regression sigmoid", "summary": "로지스틱 회귀 강의"},
         {"description": "김치볶음밥 레시피가 단계별로 적힌 블로그 캡처", "keywords": ["레시피", "김치볶음밥", "요리법", "블로그"], "ocr_text": "1. 김치를 잘게 썬다 2. 팬에 기름을 두른다", "summary": "김치볶음밥 레시피"},
+        {"description": "다음 주 팀 프로젝트 회의 일정이 적힌 캘린더 캡처", "keywords": ["일정", "캘린더", "회의", "프로젝트", "공부"], "ocr_text": "12월 3일 14:00 팀 회의", "summary": "팀 회의 일정"},
+    ],
+    "쿠폰": [
         {"description": "카페 기프티콘 바코드 화면, 아메리카노 교환권", "keywords": ["기프티콘", "바코드", "쿠폰", "아메리카노"], "ocr_text": "아메리카노 T 유효기간 2026.12.31", "summary": "아메리카노 기프티콘"},
+        {"description": "편의점 5천원 금액권 기프티콘, 바코드와 유효기간", "keywords": ["기프티콘", "편의점", "금액권", "바코드", "유효기간"], "ocr_text": "GS25 5,000원 교환권 유효기간 2027.01.15", "summary": "편의점 5천원 금액권"},
+        {"description": "치킨 프랜차이즈 할인 쿠폰 화면, 3천원 할인", "keywords": ["쿠폰", "할인권", "치킨", "할인"], "ocr_text": "3,000원 할인 쿠폰", "summary": "치킨 3천원 할인 쿠폰"},
     ],
     "패션": [
         {"description": "온라인 쇼핑몰 상품 캡처, 베이지색 울 코트와 가격", "keywords": ["코트", "베이지", "울", "겨울옷", "쇼핑"], "ocr_text": "울 블렌드 롱코트 129,000원", "summary": "베이지 울 코트"},

@@ -9,9 +9,15 @@ Re:Call 공통 설정 파일
 from pathlib import Path
 
 # ── 카테고리 ──────────────────────────────────────────────
-# 데이터수집/전처리 팀 확정안 (2026-11-28)
-# 바뀌면 이 목록만 고치고 scripts/reclassify_all.py 를 실행하세요.
-CATEGORIES = ["음식", "여행", "정보", "패션"]
+# 데이터수집/전처리 팀 labeling.py 기준 (2026-11-29). 그 팀 규칙에 맞춥니다.
+# 리스트 순서 = 정수 라벨 (fashion=0 ... coupon=4). 모델 출력 번호와 같으니 순서를 바꾸지 마세요.
+# 바뀌면 이 두 값만 고치고 scripts/reclassify_all.py 를 실행하세요.
+LABEL_NAMES = ["fashion", "food", "travel", "information", "coupon"]
+CATEGORY_DISPLAY = {"fashion": "패션", "food": "음식", "travel": "여행",
+                    "information": "정보", "coupon": "쿠폰"}
+
+# 저장·화면에 쓰는 한국어 카테고리 (라벨 순서와 같음)
+CATEGORIES = [CATEGORY_DISPLAY[name] for name in LABEL_NAMES]
 
 # 모델 신뢰도가 기준보다 낮을 때 붙이는 값 (셀카, 반려동물, 풍경 등)
 UNCLASSIFIED = "미분류"
@@ -36,6 +42,13 @@ MAX_IMAGE_SIDE = 1024                  # 긴 변 기준 리사이즈 (Vision 비
 SAVE_FORMAT = "JPEG"
 SAVE_QUALITY = 90
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic"}
+
+# ── OpenAI Vision ────────────────────────────────────────
+# API 키는 프로젝트 최상위 .env 의 OPENAI_API_KEY 에서 읽습니다 (코드에 쓰지 마세요).
+VISION_MODEL = "gpt-4.1-mini"
+VISION_IMAGE_DETAIL = "auto"           # "low" 로 바꾸면 비용↓, 작은 글자 OCR 정확도↓
+VISION_MAX_RETRIES = 2                 # 429·네트워크·5xx 오류 시 SDK 자동 재시도 횟수
+VISION_TIMEOUT = 60.0                  # 요청 1건 제한 시간(초)
 
 # ── 개발 모드 ─────────────────────────────────────────────
 # True 이면 OpenAI Vision / 분류 모델 / Vector Store 대신 가짜(Mock) 결과를 씁니다.
