@@ -225,6 +225,7 @@ register_photo(file)
   - 11-30 합의
     - Vector Store 등록·갱신이 실패하면 검색 쪽은 예외를 던지고, 데이터 쪽은 사진 등록·재분류를 유지 (등록 실패면 `vector_file_id`는 `null`, 갱신 실패면 예전 값 유지)
     - `configure_search(client, store_id)`는 화면(박종완님)이 Streamlit 앱 시작할 때 한 번 호출. `.env` 키는 `OPENAI_API_KEY`, `VECTOR_STORE_ID`
+    - 공식 Vector Store: `ai-gallery-search-test`. ID는 팀 단톡방 공지를 참고해 팀 전원 `.env`의 `VECTOR_STORE_ID`에 같은 값을 넣어요 (README·코드에는 적지 않음). API 키는 다른 팀도 함께 쓰니 다른 저장소는 건드리지 마세요
     - 사진이 없으면 데이터 쪽은 `PhotoError`를 던지고, 검색 쪽 `tools.py`가 잡아서 `{}`로 처리
     - 검색 쪽 삭제·갱신 때 OpenAI Files의 TXT 파일도 함께 삭제, 카테고리는 `config.ALL_CATEGORIES`를 불러 씀
     - 챗봇: `ask_chatbot(message, history) -> {"answer": str, "photo_ids": list[str]}` (박종완님·김서현님 OK, `history` 형식은 맞추는 중)
