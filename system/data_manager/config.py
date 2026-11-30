@@ -42,7 +42,7 @@ MODEL_DIR = PROJECT_ROOT / "models"    # 모델 팀이 전달한 .pkl / .pt 파�
 MAX_IMAGE_SIDE = 1024                  # 긴 변 기준 리사이즈 (Vision 비용 절감)
 SAVE_FORMAT = "JPEG"
 SAVE_QUALITY = 90
-SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic"}
+SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic", ".heif"}  # HEIC 는 pillow-heif 필요
 
 # ── OpenAI Vision ────────────────────────────────────────
 # API 키는 프로젝트 최상위 .env 의 OPENAI_API_KEY 에서 읽습니다 (코드에 쓰지 마세요).
@@ -59,7 +59,7 @@ USE_MOCK_VISION = True
 USE_MOCK_CLASSIFIER = True
 USE_MOCK_VECTOR_STORE = True
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"                 # 1.1: is_manual_category 추가 (2026-11-30)
 
 # 시간대 없는 날짜(EXIF 촬영일, 등록일)를 유닉스 시간으로 바꿀 때 기준 (한국 시간)
 LOCAL_TZ = timezone(timedelta(hours=9))

@@ -29,7 +29,7 @@ def _to_ts(iso_text: str) -> int:
 def build_search_document(record: dict[str, Any]) -> dict[str, Any]:
     """
     PhotoRecord 로 Vector Store 에 올릴 문서를 만듭니다.
-    반환: {"file_name": "{photo_id}.txt", "text": str, "attributes": dict}
+    반환: {"photo_id": str, "text": str, "attributes": dict}  (파일 이름 {photo_id}.txt 는 검색 쪽에서 만듦)
     attributes 값은 str / int / bool 만 씁니다 (Vector Store 제약). 촬영일이 없으면 taken_ts 는 넣지 않습니다.
     """
     taken_at = record.get("taken_at")
@@ -66,7 +66,7 @@ def build_search_document(record: dict[str, Any]) -> dict[str, Any]:
     }
     if taken_at:
         attributes["taken_ts"] = _to_ts(taken_at)
-    return {"file_name": f"{photo_id}.txt", "text": "\n".join(lines), "attributes": attributes}
+    return {"photo_id": photo_id, "text": "\n".join(lines), "attributes": attributes}
 
 
 def add_to_vector_store(record: dict[str, Any]) -> str | None:

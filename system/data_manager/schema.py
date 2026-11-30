@@ -29,6 +29,7 @@ FIELDS: dict[str, tuple[tuple[type, ...], bool, str]] = {
     "summary":        ((str,), True,  "화면에 보여줄 한 줄 요약"),
     "category":       ((str,), True,  f"{config.ALL_CATEGORIES} 중 하나"),
     "confidence":     ((float, int), True, "분류 신뢰도 0~1"),
+    "is_manual_category": ((bool,), False, "사용자가 직접 고친 카테고리면 True (재분류에서 제외). 1.0 데이터엔 없음"),
     "vector_file_id": ((str, type(None)), False, "Vector Store 파일 ID. 등록 전이면 null"),
     "schema_version": ((str,), True,  "데이터 형식 버전"),
 }

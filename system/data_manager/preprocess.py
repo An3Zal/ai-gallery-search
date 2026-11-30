@@ -9,8 +9,12 @@ from datetime import datetime
 from typing import Any
 
 from PIL import Image, ImageOps, ExifTags
+from pillow_heif import register_heif_opener
 
 from . import config
+
+# 아이폰 사진(HEIC/HEIF)도 Image.open 으로 열 수 있게 등록
+register_heif_opener()
 
 # 흔한 스마트폰 화면 비율 (긴 변/짧은 변). 4:3 은 일반 카메라 사진 비율이라 제외
 _SCREEN_RATIOS = [16 / 9, 18 / 9, 19 / 9, 19.5 / 9, 20 / 9]
@@ -24,7 +28,7 @@ def load_image(data: bytes) -> Image.Image:
     """바이트를 열어 EXIF 회전 정보대로 바로 세운 이미지를 돌려줍니다."""
     try:
         img = Image.open(io.BytesIO(data))
-    except Exception as e:  # HEIC 등 Pillow가 못 여는 형식
+    except Exception as e:  # 깨진 파일 등 Pillow가 못 여는 경우
         raise ValueError(f"이미지를 열 수 없습니다: {e}") from e
     return ImageOps.exif_transpose(img)
 

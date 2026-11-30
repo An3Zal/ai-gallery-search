@@ -1,8 +1,9 @@
 """
-팀원에게 제공하는 함수 5개 (이 파일만 import 해서 쓰면 됩니다)
+팀원에게 제공하는 함수 (이 파일만 import 해서 쓰면 됩니다)
 
     from system.data_manager.api import (
-        register_photo, get_photo, list_photos, delete_photo, classify_photo)
+        register_photo, get_photo, list_photos, delete_photo, update_category,
+        classify_photo, get_photo_detail)
 """
 from __future__ import annotations
 
@@ -75,6 +76,7 @@ def register_photo(file: str | Path | bytes | BinaryIO, *, mock_hint: str | None
         "location": exif["location"],
         "is_screenshot": screenshot,
         **analysis,
+        "is_manual_category": False,
         "vector_file_id": None,
         "schema_version": config.SCHEMA_VERSION,
     }
@@ -157,25 +159,50 @@ def classify_photo(photo_id: str) -> dict[str, Any]:
     return {"photo_id": photo_id, **result}
 
 
-def update_category(photo_id: str, result: dict[str, Any]) -> None:
-    """
-    재분류 결과 저장 (scripts/reclassify_all.py 에서 사용).
-    카테고리가 바뀌면 Vector Store 문서·attributes 도 함께 갱신합니다 (새 file_id 저장).
-    """
-    record = storage.load_record(photo_id)
-    if record is None:
-        return
-    changed = record["category"] != result["category"]
-    record["category"] = result["category"]
-    record["confidence"] = result["confidence"]
+def _save_category(record: dict[str, Any], category: str, confidence: float, is_manual: bool) -> None:
+    """카테고리 저장. 바뀌었으면 Vector Store 문서·attributes 도 함께 갱신합니다 (새 file_id 저장)."""
+    changed = record["category"] != category
+    record["category"] = category
+    record["confidence"] = confidence
+    record["is_manual_category"] = is_manual
     storage.save_record(record)
     if not changed:
         return
+    photo_id = record["photo_id"]
     try:
         record["vector_file_id"] = vector_store.update_vector_store(record)
         storage.save_record(record)
     except Exception as e:  # 검색 갱신 실패해도 카테고리 저장은 유지
         print(f"[warn] Vector Store 갱신 실패 ({photo_id}): {e}")
+
+
+def update_category(photo_id: str, category: str) -> dict[str, Any]:
+    """
+    사용자가 화면에서 카테고리를 직접 고칠 때 씁니다 (박종완님).
+    confidence 는 1.0, is_manual_category 는 True 로 저장되고, 이후 재분류에서 바뀌지 않습니다.
+    반환: 바뀐 PhotoRecord + abs_image_path (get_photo 와 같은 형식)
+    오류: PhotoError (없는 photo_id, config.ALL_CATEGORIES 에 없는 카테고리)
+    """
+    record = storage.load_record(photo_id)
+    if record is None:
+        raise PhotoError(f"사진을 찾을 수 없습니다: {photo_id}")
+    if category not in config.ALL_CATEGORIES:
+        raise PhotoError(f"알 수 없는 카테고리입니다: {category}")
+    _save_category(record, category, 1.0, is_manual=True)
+    record["abs_image_path"] = str(config.PROJECT_ROOT / record["image_path"])
+    return record
+
+
+def apply_classification(photo_id: str, result: dict[str, Any]) -> bool:
+    """
+    재분류 결과 저장 (scripts/reclassify_all.py 에서 사용).
+    사용자가 직접 고친 사진(is_manual_category=True)은 건너뜁니다. 저장했으면 True.
+    """
+    record = storage.load_record(photo_id)
+    if record is None or record.get("is_manual_category"):
+        return False
+    _save_category(record, result["category"], result["confidence"], is_manual=False)
+    return True
 
 
 DETAIL_FIELDS = ("photo_id", "category", "taken_at", "location", "summary", "description", "ocr_text")
