@@ -11,6 +11,11 @@ from system import data_manager
 from system.data_manager import PhotoError, config
 from system.web_ui.local_gallery_service import MAX_FOLDER_IMAGES, run_local_operation
 
+from system.web_ui.ai_connection import (
+    is_ai_configured,
+    initialize_ai,
+    search_with_ai,
+)
 
 @dataclass(frozen=True)
 class ServiceStatus:
@@ -100,9 +105,22 @@ def update_category(photo_id: str, category: str) -> dict[str, Any]:
     return run_local_operation({"action": "update_category", "photo_id": photo_id, "category": category}, timeout=30)
 
 
-def ask_chatbot(message: str, history: list[dict]) -> dict:
-    raise RuntimeError("현재는 외부 API를 사용하지 않는 로컬 갤러리입니다. 카테고리·기간 필터를 이용해 주세요.")
+def ask_chatbot(
+    message: str,
+    history: list[dict],
+    category: str | None = None,
+) -> dict:
 
+    if not is_ai_configured():
+        raise RuntimeError(
+            "AI 검색 설정이 아직 준비되지 않았습니다."
+        )
+
+    return search_with_ai(
+        message=message,
+        history=history,
+        category=category,
+    )
 
 def resolve_photos(photo_ids: list[str]) -> list[dict[str, Any]]:
     """응답 순서를 유지하고, 중복되거나 이미 삭제된 사진은 제외한다."""

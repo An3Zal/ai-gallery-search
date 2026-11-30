@@ -123,45 +123,321 @@ def render_gallery(photos: list[dict], key: str) -> None:
                 st.rerun()
 
 
-def render_app() -> None:
-    header, back = st.columns([8, 2], vertical_alignment="center")
-    with header:
-        st.html('<div class="brand-name">Gallery AI</div><div class="brand-description">로컬 사진 분류 · 갤러리</div>')
-    with back:
-        if st.button("대시보드 · 폴더 등록", width="stretch"):
-            close_detail()
-            st.switch_page(str(UI_DIR / "dashboard.py"))
-    st.divider()
-    if st.session_state.flash_message:
-        st.success(st.session_state.pop("flash_message"))
-    st.html('<h1 class="search-heading">어떤 사진을 찾으시나요?</h1><p class="search-description">분류된 사진을 카테고리와 기간으로 찾아보세요.</p>')
-    st.caption("새 등록은 실제 joblib 분류 결과입니다. 외부 API와 자연어 검색은 사용하지 않습니다. 기존 Mock 기록은 그대로 유지됩니다.")
 
-    st.subheader("사진 둘러보기")
-    st.caption("등록된 사진을 카테고리와 날짜로 둘러보세요. 촬영일이 없는 사진은 등록일로 필터링합니다.")
-    filters = st.session_state.get("gallery_filters", {"category": "전체 보기", "date_from": None, "date_to": None})
-    choices = ["전체 보기", *config.CATEGORIES]
-    with st.form("gallery_filters_form"):
-        category_col, start_col, end_col, filter_col = st.columns([2, 2, 2, 1], vertical_alignment="bottom")
+def render_app():
+    # 상단 헤더
+    title, back = st.columns(
+        [8, 2],
+        vertical_alignment="center"
+    )
+
+    with title:
+        st.html("""
+            <div class="brand-name">Gallery AI</div>
+            <div class="brand-description">
+                지능형 이미지 검색 서비스
+            </div>
+        """)
+
+    with back:
+        if st.button(
+            "대시보드로 이동",
+            width="stretch",
+            key="back_dashboard"
+        ):
+            st.switch_page(str(UI_DIR / "dashboard.py"))
+
+    st.divider()
+
+    # 알림 메시지
+    if st.session_state.get("flash_message"):
+        st.success(st.session_state.pop("flash_message"))
+
+    # 검색 화면 제목
+    st.html("""
+        <h1 class="search-heading">
+            어떤 사진을 찾으시나요?
+        </h1>
+        <p class="search-description">
+            기억나는 장소나 상황을 입력하면
+            관련 사진을 찾아드립니다.
+        </p>
+    """)
+
+    # 세션 상태 초기화
+    defaults = {
+        "search_history": [],
+        "search_photo_ids": [],
+        "search_answer": "",
+        "has_searched": False,
+        "search_page": 1,
+        "gallery_page": 1,
+        "selected_photo_id": None,
+        "browse_category": "전체",
+    }
+
+    for key, value in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
+
+    # 미분류는 검색 카테고리에서 제외
+    categories = ["전체", *config.CATEGORIES]
+
+    # AI 검색창
+    with st.form("ai_search_form"):
+        category_col, query_col, button_col = st.columns(
+            [2, 8, 2],
+            vertical_alignment="bottom"
+        )
+
         with category_col:
-            category = st.selectbox("카테고리", choices, index=choices.index(filters["category"]), key="gallery_category")
-        with start_col:
-            date_from = st.date_input("시작일", value=filters["date_from"], key="gallery_date_from")
-        with end_col:
-            date_to = st.date_input("종료일", value=filters["date_to"], key="gallery_date_to")
-        with filter_col:
-            filter_submitted = st.form_submit_button("적용", width="stretch")
-    if filter_submitted:
+            category = st.selectbox(
+                "카테고리",
+                categories,
+                label_visibility="collapsed",
+                key="ai_search_category"
+            )
+
+        with query_col:
+            query = st.text_input(
+                "사진 검색",
+                placeholder="제주도에서 찍은 카페 사진",
+                label_visibility="collapsed",
+                key="ai_search_query"
+            )
+
+        with button_col:
+            submitted = st.form_submit_button(
+                "🔍 검색",
+                type="primary",
+                width="stretch"
+            )
+
+    # 검색 실행
+    if submitted:
+        selected_category = (
+            None if category == "전체" else category
+        )
+
+        st.session_state.browse_category = category
+        st.session_state.search_page = 1
         st.session_state.gallery_page = 1
-        filters = {"category": category, "date_from": date_from, "date_to": date_to}
-        st.session_state.gallery_filters = filters
-    try:
-        photos = services.list_photos(None if filters["category"] == "전체 보기" else filters["category"], filters["date_from"], filters["date_to"])
-        render_gallery(photos, "gallery")
-    except Exception as error:
-        st.error(services.format_error(error))
+        st.session_state.search_photo_ids = []
+        st.session_state.search_answer = ""
+        st.session_state.has_searched = False
+
+        if query.strip():
+            try:
+                with st.spinner(
+                    "관련 사진을 검색하고 있습니다..."
+                ):
+                    if services.is_ai_configured():
+                        # 실제 AI 챗봇 검색
+                        result = services.ask_chatbot(
+                            message=query,
+                            history=st.session_state.search_history,
+                            category=selected_category
+                        )
+
+                        answer = result.get("answer", "")
+                        photo_ids = result.get("photo_ids", [])
+
+                        st.session_state.search_history.extend([
+                            {
+                                "role": "user",
+                                "content": query
+                            },
+                            {
+                                "role": "assistant",
+                                "content": answer,
+                                "photo_ids": photo_ids
+                            }
+                        ])
+
+                        # 최근 대화만 유지
+                        st.session_state.search_history = (
+                            st.session_state.search_history[-10:]
+                        )
+
+                    else:
+                        # API 설정 전에는 로컬 키워드 검색
+                        candidates = services.list_photos(
+                            category=selected_category
+                        )
+
+                        photo_ids = []
+                        search_text = query.strip().casefold()
+
+                        for item in candidates:
+                            photo = services.get_photo(
+                                item["photo_id"]
+                            )
+
+                            if not photo:
+                                continue
+
+                            searchable = " ".join([
+                                str(photo.get("file_name") or ""),
+                                str(photo.get("category") or ""),
+                                str(photo.get("summary") or ""),
+                                str(photo.get("description") or ""),
+                                str(photo.get("ocr_text") or ""),
+                                " ".join(
+                                    photo.get("keywords") or []
+                                )
+                            ]).casefold()
+
+                            if search_text in searchable:
+                                photo_ids.append(
+                                    photo["photo_id"]
+                                )
+
+                        answer = (
+                            f"로컬 키워드 검색 결과 "
+                            f"{len(photo_ids)}장의 사진을 찾았습니다."
+                        )
+
+                    st.session_state.search_answer = answer
+                    st.session_state.search_photo_ids = photo_ids
+                    st.session_state.has_searched = True
+
+            except Exception as error:
+                st.error(services.format_error(error))
+
+    # AI 연결 상태
+    if services.is_ai_configured():
+        st.caption("AI 자연어 검색 모드 · API 설정 감지됨")
+    else:
+        st.caption(
+            "로컬 키워드 검색 모드 · "
+            "AI 자연어 검색은 API 설정 후 사용할 수 있습니다."
+        )
+
+    # 검색 결과 출력
+    if st.session_state.has_searched:
+        result_col, reset_col = st.columns(
+            [8, 2],
+            vertical_alignment="center"
+        )
+
+        with result_col:
+            st.subheader("검색 결과")
+
+        with reset_col:
+            if st.button(
+                "전체 사진 보기",
+                width="stretch",
+                key="reset_search"
+            ):
+                st.session_state.has_searched = False
+                st.session_state.search_answer = ""
+                st.session_state.search_photo_ids = []
+                st.session_state.search_history = []
+                st.session_state.browse_category = "전체"
+                st.session_state.gallery_page = 1
+                st.rerun()
+
+        if st.session_state.search_answer:
+            st.info(st.session_state.search_answer)
+
+        photos = services.resolve_photos(
+            st.session_state.search_photo_ids
+        )
+
+        render_gallery(photos, "search")
+
+    # 기본 사진 갤러리
+    else:
+        st.subheader("사진 둘러보기")
+
+        st.caption(
+            "검색어를 입력하여 원하는 사진을 찾아보세요."
+        )
+
+        with st.expander("기간 및 카테고리 필터"):
+            with st.form("gallery_filter_form"):
+                col1, col2, col3, col4 = st.columns(
+                    [3, 3, 3, 2],
+                    vertical_alignment="bottom"
+                )
+
+                with col1:
+                    current_category = (
+                        st.session_state.browse_category
+                    )
+
+                    category_index = (
+                        categories.index(current_category)
+                        if current_category in categories
+                        else 0
+                    )
+
+                    gallery_category = st.selectbox(
+                        "카테고리",
+                        categories,
+                        index=category_index,
+                        key="browse_category_filter"
+                    )
+
+                with col2:
+                    date_from = st.date_input(
+                        "시작일",
+                        value=st.session_state.get(
+                            "browse_date_from"
+                        )
+                    )
+
+                with col3:
+                    date_to = st.date_input(
+                        "종료일",
+                        value=st.session_state.get(
+                            "browse_date_to"
+                        )
+                    )
+
+                with col4:
+                    apply_filter = st.form_submit_button(
+                        "적용",
+                        width="stretch"
+                    )
+
+            if apply_filter:
+                st.session_state.browse_category = (
+                    gallery_category
+                )
+                st.session_state.browse_date_from = date_from
+                st.session_state.browse_date_to = date_to
+                st.session_state.gallery_page = 1
+
+        try:
+            active_category = (
+                st.session_state.browse_category
+            )
+
+            photos = services.list_photos(
+                category=(
+                    None
+                    if active_category == "전체"
+                    else active_category
+                ),
+                date_from=st.session_state.get(
+                    "browse_date_from"
+                ),
+                date_to=st.session_state.get(
+                    "browse_date_to"
+                )
+            )
+
+            render_gallery(photos, "gallery")
+
+        except Exception as error:
+            st.error(services.format_error(error))
+
+    # 기존 사진 상세 정보 기능 유지
     if st.session_state.selected_photo_id:
-        render_photo_detail(st.session_state.selected_photo_id)
+        render_photo_detail(
+            st.session_state.selected_photo_id
+        )
 
 
 if __name__ == "__main__":
