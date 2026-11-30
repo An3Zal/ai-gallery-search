@@ -53,6 +53,14 @@ def remove_from_vector_store(file_id: str) -> None:
             "검색용 문서 삭제에 실패했습니다."
         )
 
+    # 3. OpenAI Files에 저장된 TXT 파일 자체 삭제
+    file_result = client.files.delete(file_id)
+
+    if not file_result.deleted:
+        raise RuntimeError(
+            "검색용 TXT 파일 삭제에 실패했습니다."
+        )
+
 def update_vector_store_attributes(
     file_id: str,
     attributes: dict

@@ -1,5 +1,6 @@
 from .settings import CATEGORIES
 from .search import search_photos
+from system.data_manager import PhotoError
 
 
 SEARCH_PHOTOS_TOOL = {
@@ -109,7 +110,6 @@ DETAIL_FIELDS = (
     "keywords",
     "ocr_text",
     "taken_at",
-    "registered_at",
     "location",
     "is_screenshot"
 )
@@ -122,7 +122,11 @@ def get_photo_detail(photo_id: str) -> dict:
             "사진 상세 조회 기능이 연결되지 않았습니다."
         )
 
-    photo = _detail_lookup(photo_id)
+    try:
+        photo = _detail_lookup(photo_id)
+
+    except PhotoError:
+        return {}
 
     if not photo:
         return {}
@@ -139,19 +143,27 @@ def get_photo_detail(photo_id: str) -> dict:
 
 def classify_photo(photo_id: str) -> dict:
 
+    # 사진 분류 함수 연결 여부 확인
     if _classify_lookup is None:
         raise RuntimeError(
             "사진 분류 기능이 연결되지 않았습니다."
         )
 
-    photo = _classify_lookup(photo_id)
+    # 사진 조회 및 PhotoError 예외 처리
+    try:
+        photo = _classify_lookup(photo_id)
+    except PhotoError:
+        return {}
 
+    # 사진 정보가 없는 경우
     if not photo:
         return {}
 
+    # 사진 ID 일치 여부 확인
     if photo.get("photo_id") != photo_id:
         raise RuntimeError("사진 ID가 일치하지 않습니다.")
 
+    # 사진 분류 결과 반환
     return {
         "photo_id": photo["photo_id"],
         "category": photo.get("category"),

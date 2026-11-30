@@ -1,14 +1,9 @@
 from datetime import timezone, timedelta
 KST = timezone(timedelta(hours=9))
 
-CATEGORIES = [
-    "패션",
-    "음식",
-    "여행",
-    "정보",
-    "쿠폰",
-    "미분류"
-]
+from system.data_manager.config import ALL_CATEGORIES
+
+CATEGORIES = list(ALL_CATEGORIES)
 
 client = None
 vector_store_id = None
