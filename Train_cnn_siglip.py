@@ -10,9 +10,9 @@
 #   사진 → SigLIP 2 NaFlex (비율 유지, 사전학습 모델 그대로 사용) → 768차원 특징 (캐시 저장)
 #        → (선택) OCR 글자 → TF-IDF 특징과 합치기
 #        → 로지스틱 회귀 학습 (C 값은 GridSearchCV로 선택)
-#        → 직접 수집 사진도 섞어서 학습 (개선 모델)
-#        → 직접 수집 사진 평가 (5묶음 교차검증), 공개 데이터 테스트 20% 평가, unknown 사진 확률 확인
-#        → 임계값 분석 (최고 확률이 임계값보다 낮으면 '미분류') → 저장
+#        → 직접 수집 사진도 섞어서 학습 (개선 모델, 카테고리별 가중치 균형)
+#        → ① 직접 수집 사진 평가 (5묶음 교차검증)  ② 공개 데이터 테스트 20% 평가  ③ unknown 사진 확률 확인
+#        → ④ 임계값 분석 (최고 확률이 임계값보다 낮으면 '미분류') → 저장
 #
 # [설치] python -m pip install torch transformers pillow scikit-learn joblib matplotlib seaborn
 #        (OCR 사용 시) python -m pip install easyocr
@@ -42,7 +42,9 @@ MAX_PATCHES = 256          # 사진 1장을 최대 몇 개 조각으로 나눌�
 BATCH_SIZE = 32            # 한 번에 특징을 뽑을 사진 수 (메모리 부족하면 16으로)
 MIX_MY_PHOTOS = True      # True: 직접 수집 사진도 학습에 섞음 (캡처 사진 등 실제 갤러리 모습을 배우게 함)
 MY_FOLDS = 5               # 직접 수집 사진을 5묶음으로 나눠 → 4묶음 학습 + 1묶음 평가를 5번 반복 (모든 사진이 한 번씩 평가됨)
-MY_WEIGHT = 10             # 직접 수집 사진 1장을 공개 사진 10장만큼 중요하게 학습 (수가 적어서 가중치를 줌)
+MY_WEIGHT = 10             # 직접 수집 사진의 기본 가중치 (공개 사진 1장 = 1 기준, 수가 적어서 가중치를 줌)
+BALANCE_MY_WEIGHT = True   # True: 직접 수집 사진이 많은 카테고리는 한 장당 가중치를 낮춰서 카테고리별 영향력을 같게
+                           #   (예: travel 80장, 다른 카테고리 40장 → travel 한 장 가중치를 절반 정도로)
 UNKNOWN_TH = 0.6          # 임계값: 최고 확률이 이 값보다 낮으면 '미분류(unclassified)'로 처리 (예측 코드에서 사용)
 TH_CANDIDATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9]   # 임계값 분석에서 비교할 후보
 UNCLASSIFIED = "unclassified"   # 미분류 카테고리 이름
@@ -261,12 +263,24 @@ X_my_k = X_my[known]
 y_my_k = my_k["category"].map(CATEGORIES.index).values
 
 
+def my_weights(y_add):
+    """직접 수집 사진의 사진별 가중치
+    BALANCE_MY_WEIGHT = True  → MY_WEIGHT × (카테고리 평균 장수 ÷ 그 카테고리 장수)
+                                 → 카테고리마다 가중치 합이 같아짐 (사진이 많은 카테고리로 쏠리지 않게)
+    BALANCE_MY_WEIGHT = False → 모든 사진에 MY_WEIGHT"""
+    if not BALANCE_MY_WEIGHT:
+        return np.full(len(y_add), float(MY_WEIGHT))
+    counts = np.bincount(y_add, minlength=len(CATEGORIES))       # 카테고리별 직접 수집 사진 수
+    mean_cnt = counts[counts > 0].mean()                          # 사진이 있는 카테고리의 평균 장수
+    return MY_WEIGHT * mean_cnt / counts[y_add]                   # 많은 카테고리일수록 한 장당 가중치 ↓
+
+
 def fit_mixed(X_add, y_add):
-    """공개 학습 데이터 + 직접 수집 사진(가중치 MY_WEIGHT)으로 같은 C 값의 모델 학습"""
+    """공개 학습 데이터 + 직접 수집 사진(카테고리별 가중치)으로 같은 C 값의 모델 학습"""
     model = clone(clf)
     X = np.vstack([X_train, X_add])
     y = np.concatenate([y_train, y_add])
-    w = np.concatenate([np.ones(len(y_train)), np.full(len(y_add), MY_WEIGHT)])
+    w = np.concatenate([np.ones(len(y_train)), my_weights(y_add)])   # 공개 사진은 1, 직접 수집은 계산한 가중치
     return model.fit(X, y, lr__sample_weight=w)
 
 
@@ -320,6 +334,13 @@ if MIX_MY_PHOTOS and len(my_k):
 
 if len(my_k):
     if use_mix:
+        # 카테고리별 가중치 확인 (사진 수가 많은 카테고리는 한 장당 가중치가 낮아짐)
+        w_all = my_weights(y_my_k)
+        print("\n=== 직접 수집 사진 가중치 (카테고리별) ===")
+        for i, c in enumerate(CATEGORIES):
+            m = y_my_k == i
+            if m.any():
+                print(f"{c:<12} {m.sum():>4}장 × 한 장당 {w_all[m][0]:>5.2f} = 가중치 합 {w_all[m].sum():>7.1f}")
         prob_my = np.zeros((len(my_k), len(CATEGORIES)))
         skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=SEED)
         for k, (tr, te) in enumerate(skf.split(X_my_k, y_my_k), 1):
@@ -382,7 +403,8 @@ print(f"현재 설정 임계값: {UNKNOWN_TH} (UNKNOWN_TH 값을 바꾸면 예�
 # 11. 결과 요약
 print("\n=== 결과 요약 ===")
 if use_mix:
-    print(f"학습 데이터 : 공개 {len(y_train)}장 + 직접 수집 {len(my_k)}장 (가중치 {MY_WEIGHT}배), C={grid.best_params_['lr__C']}")
+    print(f"학습 데이터 : 공개 {len(y_train)}장 + 직접 수집 {len(my_k)}장 "
+          f"(기본 가중치 {MY_WEIGHT}배, 카테고리 균형 {'적용' if BALANCE_MY_WEIGHT else '미적용'}), C={grid.best_params_['lr__C']}")
 if my_acc is not None:
     print(f"직접 수집 사진     : Accuracy {my_acc:.4f} / F1(macro) {my_f1:.4f}")
 print(f"공개 데이터 테스트 : Accuracy {pub_acc:.4f} / F1(macro) {pub_f1:.4f}")
