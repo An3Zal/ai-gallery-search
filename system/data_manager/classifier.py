@@ -6,7 +6,7 @@ False 이면 models/photo_siglip.joblib 로 사진을 분류합니다 (torch, tr
 
     사진 → SigLIP 2 이미지 특징(768차원, L2 정규화) → (use_ocr 이면 TF-IDF 글자 특징) → 로지스틱 회귀
 
-전처리·특징 추출은 main 의 Train_cnn_siglip.py 와 같게 맞춥니다. 모델 팀 코드가 바뀌면 여기를 맞추세요.
+전처리·특징 추출은 main 의 Train_vit_siglip.py 와 같게 맞춥니다. 모델 팀 코드가 바뀌면 여기를 맞추세요.
 
 반환 형식: {"category": str, "confidence": float}
 """
@@ -28,7 +28,7 @@ _MOCK_RULES = {
     "fashion": ["코트", "옷", "신발", "운동화", "스니커즈", "코디", "패션", "니트", "청바지", "가방"],
 }
 
-# 모델 파일에 꼭 있어야 하는 값 (Train_cnn_siglip.py 의 joblib.dump 기준)
+# 모델 파일에 꼭 있어야 하는 값 (Train_vit_siglip.py 의 joblib.dump 기준)
 _BUNDLE_KEYS = ("clf", "tfidf", "categories", "model_name", "max_patches", "use_ocr")
 
 
