@@ -10,11 +10,11 @@ from datetime import timedelta, timezone
 from pathlib import Path
 
 # ── 카테고리 ──────────────────────────────────────────────
-# 데이터수집/전처리 팀 labeling.py 기준 (2026-11-29). 그 팀 규칙에 맞춥니다.
+# 데이터수집/전처리 팀 기준 (labeling.py 라벨 + 노션 "진행 방향" 한국어 이름). 이름은 항상 그 팀 기준을 따릅니다.
 # 리스트 순서 = 정수 라벨 (fashion=0 ... coupon=4). 모델 출력 번호와 같으니 순서를 바꾸지 마세요.
 # 바뀌면 이 두 값만 고치고 scripts/reclassify_all.py 를 실행하세요.
 LABEL_NAMES = ["fashion", "food", "travel", "information", "coupon"]
-CATEGORY_DISPLAY = {"fashion": "패션", "food": "음식", "travel": "여행",
+CATEGORY_DISPLAY = {"fashion": "패션", "food": "맛집", "travel": "여행",
                     "information": "정보", "coupon": "쿠폰"}
 
 # 저장·화면에 쓰는 한국어 카테고리 (라벨 순서와 같음)
@@ -22,27 +22,38 @@ CATEGORIES = [CATEGORY_DISPLAY[name] for name in LABEL_NAMES]
 
 # 모델 신뢰도가 기준보다 낮을 때 붙이는 값 (셀카, 반려동물, 풍경 등)
 UNCLASSIFIED = "미분류"
+UNCLASSIFIED_LABEL = "unclassified"    # 모델 팀 코드의 미분류 이름
+
+# 한국어 값 → 영어 라벨. 코드 안(Mock 데이터 등)에서는 한국어 대신 영어 라벨을 키로 씁니다
+CATEGORY_LABEL = {**{display: label for label, display in CATEGORY_DISPLAY.items()}, UNCLASSIFIED: UNCLASSIFIED_LABEL}
 
 # 화면 탭 등에서 쓸 전체 선택지
 ALL_CATEGORIES = CATEGORIES + [UNCLASSIFIED]
 
-# 이 값보다 신뢰도가 낮으면 미분류 처리 (모델 팀과 최종 협의 필요)
+# 이 값보다 신뢰도가 낮으면 미분류 처리. Mock 분류기용 (실제 모델은 모델 파일의 threshold, 현재 0.6)
 CONFIDENCE_THRESHOLD = 0.5
 
 # ── 경로 ─────────────────────────────────────────────────
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = PROJECT_ROOT / "data"
+# 모델 팀 학습 코드가 data/images/<카테고리>/, data/test_images/ 를 쓰므로 겹치지 않게 data/recall/ 아래에 저장
+DATA_DIR = PROJECT_ROOT / "data" / "recall"
 IMAGE_DIR = DATA_DIR / "images"        # 전처리된 원본 사진 (photo_id.jpg)
 METADATA_DIR = DATA_DIR / "metadata"   # 사진별 정보 (photo_id.json)
 INDEX_PATH = DATA_DIR / "index.json"   # 전체 사진 요약 목록 (빠른 조회용)
 
-MODEL_DIR = PROJECT_ROOT / "models"    # 모델 팀이 전달한 .pkl / .pt 파일 위치
+MODEL_DIR = PROJECT_ROOT / "models"    # 모델 팀이 전달한 파일 위치
+CLASSIFIER_MODEL_PATH = MODEL_DIR / "photo_siglip.joblib"   # Train_cnn_siglip.py 결과
 
 # ── 전처리 ───────────────────────────────────────────────
 MAX_IMAGE_SIDE = 1024                  # 긴 변 기준 리사이즈 (Vision 비용 절감)
 SAVE_FORMAT = "JPEG"
 SAVE_QUALITY = 90
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic", ".heif"}  # HEIC 는 pillow-heif 필요
+
+# ── 폴더 등록 (화면에서 경로 입력) ────────────────────────
+FOLDER_REGISTER_LIMIT = None           # 한 번에 등록할 최대 장수. None 이면 폴더 전체
+EST_SECONDS_PER_PHOTO = 4.0            # 실제 Vision 1장 평균 (2026-11-29 테스트). 예상 시간 안내용
+EST_KRW_PER_PHOTO = 1.0                # 실제 Vision 1장 평균 비용(원). 예상 비용 안내용
 
 # ── OpenAI Vision ────────────────────────────────────────
 # API 키는 프로젝트 최상위 .env 의 OPENAI_API_KEY 에서 읽습니다 (코드에 쓰지 마세요).
@@ -59,7 +70,7 @@ USE_MOCK_VISION = True
 USE_MOCK_CLASSIFIER = True
 USE_MOCK_VECTOR_STORE = True
 
-SCHEMA_VERSION = "1.1"                 # 1.1: is_manual_category 추가 (2026-11-30)
+SCHEMA_VERSION = "1.2"                 # 1.1: is_manual_category 추가 / 1.2: source_path 추가 (2026-11-30)
 
 # 시간대 없는 날짜(EXIF 촬영일, 등록일)를 유닉스 시간으로 바꿀 때 기준 (한국 시간)
 LOCAL_TZ = timezone(timedelta(hours=9))

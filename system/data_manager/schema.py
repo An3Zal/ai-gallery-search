@@ -15,6 +15,7 @@ from . import config
 FIELDS: dict[str, tuple[tuple[type, ...], bool, str]] = {
     "photo_id":       ((str,), True,  "파일 해시 앞 12자리. 사진 고유 ID"),
     "file_name":      ((str,), True,  "사용자가 올린 원래 파일명"),
+    "source_path":    ((str, type(None)), False, "원본 사진의 절대 경로 (폴더 등록). 업로드·bytes 면 null. 1.1 이하 데이터엔 없음"),
     "image_path":     ((str,), True,  "저장된 이미지 경로 (프로젝트 루트 기준 상대경로)"),
     "file_hash":      ((str,), True,  "원본 파일 SHA-256 (중복 확인용)"),
     "width":          ((int,), True,  "저장된 이미지 가로(px)"),
@@ -40,7 +41,7 @@ def now_iso() -> str:
 
 
 def classification_text(record: dict[str, Any]) -> str:
-    """TF-IDF 분류 모델에 넣을 텍스트. 모델 팀 학습 때도 반드시 같은 방식으로 만들 것."""
+    """Mock 분류기(키워드 규칙)에 넣을 텍스트. 실제 분류 모델은 사진을 입력으로 씁니다."""
     return " ".join([
         record.get("description", ""),
         " ".join(record.get("keywords", [])),

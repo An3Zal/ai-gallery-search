@@ -2,11 +2,12 @@
 팀원에게 제공하는 함수 (이 파일만 import 해서 쓰면 됩니다)
 
     from system.data_manager.api import (
-        register_photo, get_photo, list_photos, delete_photo, update_category,
-        classify_photo, get_photo_detail)
+        scan_folder, register_folder, register_photo, get_photo, list_photos, delete_photo,
+        update_category, classify_photo, get_photo_detail)
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -18,17 +19,20 @@ class PhotoError(Exception):
     """화면에 그대로 보여줘도 되는 메시지를 담은 오류."""
 
 
-def _read_input(file: Any) -> tuple[bytes, str]:
-    """Streamlit UploadedFile / 파일 경로 / 열린 파일 / bytes 모두 지원."""
+def _read_input(file: Any) -> tuple[bytes, str, str | None]:
+    """Streamlit UploadedFile / 파일 경로 / 열린 파일 / bytes 모두 지원. 반환: (내용, 파일명, 원본 절대경로 또는 None)"""
     if isinstance(file, (str, Path)):
-        p = Path(file)
-        return p.read_bytes(), p.name
+        p = Path(file).resolve()
+        try:
+            return p.read_bytes(), p.name, str(p)
+        except OSError as e:
+            raise PhotoError(f"파일을 읽을 수 없습니다: {p.name}") from e
     if isinstance(file, (bytes, bytearray)):
-        return bytes(file), "upload.jpg"
+        return bytes(file), "upload.jpg", None
     if hasattr(file, "getvalue"):           # Streamlit UploadedFile
-        return file.getvalue(), getattr(file, "name", "upload.jpg")
+        return file.getvalue(), getattr(file, "name", "upload.jpg"), None
     if hasattr(file, "read"):
-        return file.read(), Path(getattr(file, "name", "upload.jpg")).name
+        return file.read(), Path(getattr(file, "name", "upload.jpg")).name, None
     raise PhotoError("지원하지 않는 입력 형식입니다.")
 
 
@@ -36,12 +40,12 @@ def register_photo(file: str | Path | bytes | BinaryIO, *, mock_hint: str | None
     """
     사진 1장을 등록합니다. 전처리 → 중복 확인 → EXIF → Vision → 분류 → 저장 → Vector Store.
 
-    입력: Streamlit UploadedFile, 파일 경로, bytes 중 하나
+    입력: 파일 경로(원본 위치를 source_path 로 저장), Streamlit UploadedFile, bytes 중 하나
     반환: {"photo_id": str, "is_duplicate": bool, "record": dict}
           is_duplicate=True 면 이미 등록된 사진이라 분석을 건너뛴 것
     오류: PhotoError (지원하지 않는 형식, 분석 실패 등)
     """
-    data, file_name = _read_input(file)
+    data, file_name, source_path = _read_input(file)
     if Path(file_name).suffix.lower() not in config.SUPPORTED_EXTENSIONS:
         raise PhotoError(f"지원하지 않는 파일 형식입니다: {file_name}")
 
@@ -67,6 +71,7 @@ def register_photo(file: str | Path | bytes | BinaryIO, *, mock_hint: str | None
     record: dict[str, Any] = {
         "photo_id": photo_id,
         "file_name": file_name,
+        "source_path": source_path,
         "image_path": str(storage.image_path_for(photo_id).relative_to(config.PROJECT_ROOT)),
         "file_hash": fhash,
         "width": img.width,
@@ -80,7 +85,8 @@ def register_photo(file: str | Path | bytes | BinaryIO, *, mock_hint: str | None
         "vector_file_id": None,
         "schema_version": config.SCHEMA_VERSION,
     }
-    record.update(classifier.classify_text(schema.classification_text(record)))
+    # 재분류(classify_photo)와 같은 결과가 나오도록 저장할 JPEG 로 분류
+    record.update(_classify(preprocess.load_image(jpeg), record))
 
     errors = schema.validate_record(record)
     if errors:
@@ -96,6 +102,60 @@ def register_photo(file: str | Path | bytes | BinaryIO, *, mock_hint: str | None
         print(f"[warn] Vector Store 등록 실패 ({photo_id}): {e}")
 
     return {"photo_id": photo_id, "is_duplicate": False, "record": record}
+
+
+def _new_images(folder: str | Path) -> tuple[list[Path], list[Path]]:
+    """폴더(하위 폴더 포함)의 사진 전체와, 그중 아직 등록 안 된 사진. 등록 여부는 원본 경로(source_path)로 빠르게 판단."""
+    folder_path = Path(str(folder).strip().strip("\"'")).expanduser()   # 탐색기 "경로로 복사"의 따옴표 제거
+    if not folder_path.is_dir():
+        raise PhotoError(f"폴더를 찾을 수 없습니다: {folder}")
+    images = sorted(p.resolve() for p in folder_path.rglob("*")
+                    if p.is_file() and p.suffix.lower() in config.SUPPORTED_EXTENSIONS)
+    known = {item.get("source_path") for item in storage.load_index().values()}
+    return images, [p for p in images if str(p) not in known]
+
+
+def scan_folder(folder: str | Path) -> dict[str, Any]:
+    """
+    등록 전 미리 보기 (Vision 호출 없음). 화면에서 "새 사진 N장, 약 M분, 약 K원" 안내용.
+    반환: {"total", "new", "registered", "est_seconds", "est_cost_won"}
+          new 는 원본 경로 기준이라, 다른 경로에 있는 같은 사진도 new 로 셉니다 (등록 때 중복 처리되어 비용 없음).
+    오류: PhotoError (폴더 없음)
+    """
+    images, new = _new_images(folder)
+    return {
+        "total": len(images),
+        "new": len(new),
+        "registered": len(images) - len(new),
+        "est_seconds": round(len(new) * config.EST_SECONDS_PER_PHOTO),
+        "est_cost_won": round(len(new) * config.EST_KRW_PER_PHOTO),
+    }
+
+
+def register_folder(folder: str | Path,
+                    limit: int | None = None,
+                    on_progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
+    """
+    폴더(하위 폴더 포함)의 새 사진을 등록·분류합니다. 이미 등록된 사진은 건너뜁니다.
+    limit: 이번에 처리할 최대 장수. None 이면 config.FOLDER_REGISTER_LIMIT (기본 폴더 전체)
+    on_progress(처리한 수, 이번에 처리할 수, 파일명): 1장 끝날 때마다 호출 (st.progress 연결용)
+    반환: {"registered", "duplicates", "failed": [{"file", "error"}], "remaining"}
+          한 장이 실패해도 멈추지 않고 failed 에 담고 계속합니다. remaining 은 limit 때문에 남은 장수
+    오류: PhotoError (폴더 없음)
+    """
+    _, new = _new_images(folder)
+    limit = config.FOLDER_REGISTER_LIMIT if limit is None else limit
+    todo = new if limit is None else new[:limit]
+    result: dict[str, Any] = {"registered": 0, "duplicates": 0, "failed": [], "remaining": len(new) - len(todo)}
+    for done, path in enumerate(todo, 1):
+        try:
+            res = register_photo(path)
+            result["duplicates" if res["is_duplicate"] else "registered"] += 1
+        except PhotoError as e:
+            result["failed"].append({"file": str(path), "error": str(e)})
+        if on_progress:
+            on_progress(done, len(todo), path.name)
+    return result
 
 
 def get_photo(photo_id: str) -> dict[str, Any] | None:
@@ -146,16 +206,28 @@ def delete_photo(photo_id: str) -> bool:
     return True
 
 
+def _classify(img: Any, record: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return classifier.classify(img, record)
+    except Exception as e:  # 모델 파일 없음, 카테고리 불일치, torch 미설치 등
+        raise PhotoError(f"사진 분류에 실패했습니다: {e}") from e
+
+
 def classify_photo(photo_id: str) -> dict[str, Any]:
     """
-    저장된 분석 결과로 다시 분류합니다. Vision 을 다시 부르지 않아 비용이 들지 않습니다.
+    저장된 이미지로 다시 분류합니다 (저장은 하지 않음). Vision 을 다시 부르지 않아 API 비용이 들지 않습니다.
     Function Calling 용 반환: {"photo_id", "category", "confidence"}
-    오류: PhotoError (없는 photo_id)
+    오류: PhotoError (없는 photo_id, 분류 실패)
     """
     record = storage.load_record(photo_id)
     if record is None:
         raise PhotoError(f"사진을 찾을 수 없습니다: {photo_id}")
-    result = classifier.classify_text(schema.classification_text(record))
+    image_path = config.PROJECT_ROOT / record["image_path"]
+    try:
+        img = preprocess.load_image(image_path.read_bytes())
+    except (OSError, ValueError) as e:
+        raise PhotoError(f"저장된 사진을 열 수 없습니다: {photo_id}") from e
+    result = _classify(img, record)
     return {"photo_id": photo_id, **result}
 
 
@@ -205,13 +277,15 @@ def apply_classification(photo_id: str, result: dict[str, Any]) -> bool:
     return True
 
 
-DETAIL_FIELDS = ("photo_id", "category", "taken_at", "location", "summary", "description", "ocr_text")
+DETAIL_FIELDS = ("photo_id", "category", "taken_at", "location", "summary", "description", "keywords",
+                 "ocr_text", "is_screenshot")
 
 
 def get_photo_detail(photo_id: str) -> dict[str, Any]:
     """
-    챗봇용 사진 상세 정보 (Function Calling).
-    반환: {"photo_id", "category", "taken_at", "location", "summary", "description", "ocr_text"}
+    챗봇용 사진 상세 정보 (Function Calling). keywords·is_screenshot 은 김서현님 요청으로 추가 (11-30).
+    반환: {"photo_id", "category", "taken_at", "location", "summary", "description", "keywords",
+           "ocr_text", "is_screenshot"}
     오류: PhotoError (없는 photo_id)
     """
     record = storage.load_record(photo_id)
@@ -237,7 +311,8 @@ CLASSIFY_PHOTO_TOOL = {
 GET_PHOTO_DETAIL_TOOL = {
     "type": "function",
     "name": "get_photo_detail",
-    "description": "사진 1장의 촬영일, 촬영 위치, 카테고리, 요약, 설명, 사진 속 글자(OCR)를 조회합니다. "
+    "description": "사진 1장의 촬영일, 촬영 위치, 카테고리, 요약, 설명, 키워드, 사진 속 글자(OCR), "
+                   "스크린샷 여부를 조회합니다. "
                    "특정 사진에 대한 질문이나 후속 질문에 답할 때 사용합니다.",
     "parameters": {
         "type": "object",

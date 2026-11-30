@@ -18,14 +18,15 @@ from PIL import Image, ImageDraw  # noqa: E402
 
 from system.data_manager import config, register_photo  # noqa: E402
 
-COLORS = {"음식": (244, 162, 97), "여행": (42, 157, 143), "정보": (138, 145, 160),
-          "패션": (231, 111, 140), "쿠폰": (233, 196, 106), "미분류": (180, 180, 180)}
+# 키는 영어 라벨 (한국어 이름이 바뀌어도 그대로 동작)
+COLORS = {"food": (244, 162, 97), "travel": (42, 157, 143), "information": (138, 145, 160),
+          "fashion": (231, 111, 140), "coupon": (233, 196, 106), "unclassified": (180, 180, 180)}
 
 
 def fake_image(category: str, n: int) -> bytes:
     """카테고리 색 배경 + 번호가 있는 가짜 사진 (해시가 겹치지 않게 노이즈 추가)."""
     w, h = random.choice([(1080, 1920), (1600, 1200), (1200, 1200)])
-    img = Image.new("RGB", (w, h), COLORS[category])
+    img = Image.new("RGB", (w, h), COLORS[config.CATEGORY_LABEL[category]])
     d = ImageDraw.Draw(img)
     d.rectangle([40, 40, w - 40, h - 40], outline=(255, 255, 255), width=12)
     d.text((80, 80), f"MOCK {category} #{n}", fill=(255, 255, 255))
@@ -40,7 +41,7 @@ def fake_image(category: str, n: int) -> bytes:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--per", type=int, default=4, help="카테고리당 사진 수")
-    ap.add_argument("--reset", action="store_true", help="기존 data/ 삭제 후 생성")
+    ap.add_argument("--reset", action="store_true", help="기존 data/recall/ 삭제 후 생성 (모델 팀 data/images 등은 그대로)")
     args = ap.parse_args()
 
     if not config.USE_MOCK_VISION:

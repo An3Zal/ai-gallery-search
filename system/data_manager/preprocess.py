@@ -28,14 +28,19 @@ def load_image(data: bytes) -> Image.Image:
     """바이트를 열어 EXIF 회전 정보대로 바로 세운 이미지를 돌려줍니다."""
     try:
         img = Image.open(io.BytesIO(data))
-    except Exception as e:  # 깨진 파일 등 Pillow가 못 여는 경우
-        raise ValueError(f"이미지를 열 수 없습니다: {e}") from e
+    except Exception as e:  # 깨진 파일 등 Pillow가 못 여는 경우 (메시지는 화면에 그대로 나감)
+        raise ValueError("이미지를 열 수 없습니다 (손상되었거나 지원하지 않는 파일)") from e
     return ImageOps.exif_transpose(img)
 
 
 def normalize(img: Image.Image) -> Image.Image:
-    """RGB 변환 + 긴 변 MAX_IMAGE_SIDE 로 축소 (확대는 하지 않음)."""
-    if img.mode != "RGB":
+    """RGB 변환 + 긴 변 MAX_IMAGE_SIDE 로 축소 (확대는 하지 않음).
+    투명 배경은 흰 배경으로 바꿉니다 (모델 팀 학습 코드 load_pil() 과 같게)."""
+    if img.mode in ("RGBA", "LA", "P"):
+        rgba = img.convert("RGBA")
+        img = Image.new("RGB", rgba.size, (255, 255, 255))
+        img.paste(rgba, mask=rgba.split()[-1])
+    elif img.mode != "RGB":
         img = img.convert("RGB")
     img = img.copy()
     img.thumbnail((config.MAX_IMAGE_SIDE, config.MAX_IMAGE_SIDE))

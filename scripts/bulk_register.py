@@ -7,9 +7,9 @@
 
 - 하위 폴더까지 config.SUPPORTED_EXTENSIONS 사진을 모두 찾습니다.
 - 이미 등록된 사진(같은 해시)은 다시 분석하지 않고 "중복"으로 셉니다 (비용 없음).
-- 실제로 등록된 결과는 data/ 에 저장됩니다. make_mock_data.py --reset 을 돌리면 함께 지워지니 주의하세요.
+- 실제로 등록된 결과는 data/recall/ 에 저장됩니다. make_mock_data.py --reset 을 돌리면 함께 지워지니 주의하세요.
 - ⚠️ 같은 사진을 Mock 모드로 먼저 등록했다면 --real 에서도 "중복"으로 건너뛰어 Mock 결과가 남습니다.
-  실제 측정 전에는 python scripts/make_mock_data.py --reset 으로 data/ 를 비우고 시작하세요.
+  실제 측정 전에는 python scripts/make_mock_data.py --reset 으로 data/recall/ 을 비우고 시작하세요.
 """
 import argparse
 import sys
@@ -25,8 +25,8 @@ from system.data_manager import PhotoError, analyzer, config, register_photo  # 
 PRICE_INPUT_PER_1M = 0.40
 PRICE_OUTPUT_PER_1M = 1.60
 USD_TO_KRW = 1400
-EST_SECONDS_PER_PHOTO = 4.0   # 2026-11-29 테스트 평균
-EST_KRW_PER_PHOTO = 1.0
+EST_SECONDS_PER_PHOTO = config.EST_SECONDS_PER_PHOTO
+EST_KRW_PER_PHOTO = config.EST_KRW_PER_PHOTO
 
 # 실제 호출 시 토큰 사용량을 모으기 위해 analyzer 함수를 감쌉니다 (라이브러리 코드는 그대로).
 usage_log: list[dict[str, int]] = []

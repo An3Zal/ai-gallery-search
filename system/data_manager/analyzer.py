@@ -152,33 +152,34 @@ def analyze_image_with_usage(jpeg_bytes: bytes) -> tuple[dict[str, Any], dict[st
 
 
 # ── Mock ────────────────────────────────────────────────
+# 키는 영어 라벨 (config.LABEL_NAMES + UNCLASSIFIED_LABEL). 한국어 이름이 바뀌어도 그대로 동작
 MOCK_SAMPLES: dict[str, list[dict[str, Any]]] = {
-    "음식": [
+    "food": [
         {"description": "흰 접시에 놓인 딸기 생크림 케이크 한 조각, 카페 디저트", "keywords": ["딸기", "케이크", "생크림", "디저트", "카페"], "ocr_text": "", "summary": "딸기 생크림 케이크"},
         {"description": "돈코츠 라멘 위에 차슈와 반숙 계란이 올라가 있음", "keywords": ["라멘", "차슈", "계란", "일식", "맛집"], "ocr_text": "", "summary": "돈코츠 라멘"},
         {"description": "식당 메뉴판 사진, 김치찌개와 제육볶음 가격이 적혀 있음", "keywords": ["메뉴판", "김치찌개", "제육볶음", "한식", "가격"], "ocr_text": "김치찌개 9,000 제육볶음 10,000", "summary": "한식당 메뉴판"},
     ],
-    "여행": [
+    "travel": [
         {"description": "푸른 바다와 하얀 모래사장이 보이는 제주 해변 풍경", "keywords": ["제주", "바다", "해변", "여행", "풍경"], "ocr_text": "", "summary": "제주 해변"},
         {"description": "오사카 도톤보리 거리의 글리코 간판과 야경", "keywords": ["오사카", "도톤보리", "야경", "일본", "여행"], "ocr_text": "GLICO", "summary": "오사카 도톤보리 야경"},
         {"description": "호텔 예약 확인 화면 캡처, 체크인 날짜와 객실 정보", "keywords": ["호텔", "예약", "체크인", "숙소", "여행"], "ocr_text": "체크인 12월 20일 디럭스 더블", "summary": "호텔 예약 확인"},
     ],
-    "정보": [
+    "information": [
         {"description": "머신러닝 강의 슬라이드, 로지스틱 회귀 수식과 그래프", "keywords": ["머신러닝", "강의", "로지스틱 회귀", "공부", "슬라이드"], "ocr_text": "Logistic Regression sigmoid", "summary": "로지스틱 회귀 강의"},
         {"description": "김치볶음밥 레시피가 단계별로 적힌 블로그 캡처", "keywords": ["레시피", "김치볶음밥", "요리법", "블로그"], "ocr_text": "1. 김치를 잘게 썬다 2. 팬에 기름을 두른다", "summary": "김치볶음밥 레시피"},
         {"description": "다음 주 팀 프로젝트 회의 일정이 적힌 캘린더 캡처", "keywords": ["일정", "캘린더", "회의", "프로젝트", "공부"], "ocr_text": "12월 3일 14:00 팀 회의", "summary": "팀 회의 일정"},
     ],
-    "쿠폰": [
+    "coupon": [
         {"description": "카페 기프티콘 바코드 화면, 아메리카노 교환권", "keywords": ["기프티콘", "바코드", "쿠폰", "아메리카노"], "ocr_text": "아메리카노 T 유효기간 2026.12.31", "summary": "아메리카노 기프티콘"},
         {"description": "편의점 5천원 금액권 기프티콘, 바코드와 유효기간", "keywords": ["기프티콘", "편의점", "금액권", "바코드", "유효기간"], "ocr_text": "GS25 5,000원 교환권 유효기간 2027.01.15", "summary": "편의점 5천원 금액권"},
         {"description": "치킨 프랜차이즈 할인 쿠폰 화면, 3천원 할인", "keywords": ["쿠폰", "할인권", "치킨", "할인"], "ocr_text": "3,000원 할인 쿠폰", "summary": "치킨 3천원 할인 쿠폰"},
     ],
-    "패션": [
+    "fashion": [
         {"description": "온라인 쇼핑몰 상품 캡처, 베이지색 울 코트와 가격", "keywords": ["코트", "베이지", "울", "겨울옷", "쇼핑"], "ocr_text": "울 블렌드 롱코트 129,000원", "summary": "베이지 울 코트"},
         {"description": "흰색 스니커즈를 신은 발 사진, 운동화 착용샷", "keywords": ["스니커즈", "운동화", "흰색", "신발"], "ocr_text": "", "summary": "흰 스니커즈"},
         {"description": "거울 앞 데일리룩 사진, 청바지와 니트 코디", "keywords": ["코디", "데일리룩", "청바지", "니트", "패션"], "ocr_text": "", "summary": "청바지 니트 코디"},
     ],
-    "미분류": [
+    "unclassified": [
         {"description": "소파 위에서 자고 있는 갈색 강아지", "keywords": ["강아지", "반려동물", "소파"], "ocr_text": "", "summary": "자는 강아지"},
     ],
 }
@@ -188,8 +189,8 @@ _mock_counter: dict[str, int] = {}
 
 
 def _mock_analysis(hint: str | None) -> dict[str, Any]:
-    """hint 가 있으면 그 카테고리 샘플을 순서대로 돌려가며, 없으면 무작위로 돌려줍니다."""
-    pool = MOCK_SAMPLES.get(hint) if hint else None
+    """hint(한국어 카테고리 또는 영어 라벨)가 있으면 그 샘플을 순서대로 돌려가며, 없으면 무작위로 돌려줍니다."""
+    pool = MOCK_SAMPLES.get(config.CATEGORY_LABEL.get(hint, hint)) if hint else None
     if not pool:
         return _normalize(random.choice([s for v in MOCK_SAMPLES.values() for s in v]))
     i = _mock_counter.get(hint, 0)
