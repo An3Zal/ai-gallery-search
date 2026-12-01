@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from system import data_manager
 from system.data_manager import PhotoError, config
-from system.web_ui.local_gallery_service import MAX_FOLDER_IMAGES, run_local_operation
+from system.web_ui.local_gallery_service import MAX_FOLDER_IMAGES, run_local_operation, start_background_operation
 from system.web_ui.ai_connection import is_ai_configured, initialize_ai, search_with_ai
 
 KOREAN_CATEGORIES = list(config.CATEGORIES)
@@ -21,15 +21,24 @@ class ServiceStatus:
     local_only: bool = True
 
 
+AI_SECONDS_PER_PHOTO = 45   # Vision + Vector Store 색인 대기 (실측 1장 약 15초, 여유 3배)
+
+
 def initialize_services() -> ServiceStatus:
     exists = config.CLASSIFIER_MODEL_PATH.is_file()
     blockers = () if exists else ("수동 검토 필요: photo_siglip.joblib 파일이 없습니다.",)
+    use_ai = is_ai_configured()
+    analysis_note = (
+        "AI 모드: 등록 시 Vision 설명·키워드·OCR을 만들고 Vector Store에 올립니다 (사진 1장 약 1원, 약 15초)."
+        if use_ai else
+        "로컬 모드: .env에 API 키가 없어 Vision 설명·키워드·OCR 및 Vector Store를 사용하지 않습니다."
+    )
     return ServiceStatus(exists, blockers, (
         "실제 분류는 로컬 SigLIP 2와 joblib을 사용합니다.",
-        "로컬 등록은 Vision 설명·키워드·OCR 및 Vector Store를 사용하지 않습니다.",
+        analysis_note,
         "기존 Mock 사진은 자동 재분류하지 않습니다.",
         "갤러리는 선택 폴더와 개별 선택 사진을 표시합니다.",
-    ))
+    ), search_ready=use_ai, local_only=not use_ai)
 
 
 def format_error(error: Exception) -> str:
@@ -101,7 +110,10 @@ def register_folder(folder: str | Path, limit: int | None = None, on_progress=No
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
         raise ValueError("등록 장수는 1 이상의 정수여야 합니다.")
     limit = min(limit or MAX_FOLDER_IMAGES, MAX_FOLDER_IMAGES)
-    return run_local_operation({"action": "register_folder", "folder": str(validate_folder(folder)), "limit": limit}, on_progress=on_progress)
+    use_ai = is_ai_configured()
+    timeout = max(300, limit * AI_SECONDS_PER_PHOTO) if use_ai else 300
+    return run_local_operation({"action": "register_folder", "folder": str(validate_folder(folder)), "limit": limit,
+                                "use_ai": use_ai}, on_progress=on_progress, timeout=timeout)
 
 
 def _date_text(value: str | date | None) -> str | None:
@@ -120,11 +132,19 @@ def get_photo(photo_id: str) -> dict[str, Any] | None:
 
 
 def delete_photo(photo_id: str) -> bool:
-    return run_local_operation({"action": "delete_photo", "photo_id": photo_id}, timeout=30)
+    # AI 모드면 Vector Store 문서·TXT 파일도 함께 삭제
+    return run_local_operation({"action": "delete_photo", "photo_id": photo_id,
+                                "use_ai": is_ai_configured()}, timeout=60)
 
 
 def update_category(photo_id: str, category: str) -> dict[str, Any]:
-    return run_local_operation({"action": "update_category", "photo_id": photo_id, "category": category}, timeout=30)
+    # 카테고리는 바로 저장하고, AI 모드면 검색 문서 교체(약 10초)는 뒤에서 처리해 화면이 기다리지 않게 함
+    use_ai = is_ai_configured()
+    result = run_local_operation({"action": "update_category", "photo_id": photo_id, "category": category,
+                                  "use_ai": False, "defer_vector": use_ai}, timeout=30)
+    if use_ai:
+        start_background_operation({"action": "sync_vector", "photo_id": photo_id, "use_ai": True})
+    return result
 
 
 def ask_chatbot(message: str, history: list[dict], category: str | None = None) -> dict:

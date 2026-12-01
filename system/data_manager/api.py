@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import analyzer, classifier, config, preprocess, schema, storage, vector_store
+from . import analyzer, classifier, config, geocode, preprocess, schema, storage, vector_store
 
 
 class PhotoError(Exception):
@@ -59,6 +59,7 @@ def register_photo(file: str | Path | bytes | BinaryIO, *, mock_hint: str | None
     except ValueError as e:
         raise PhotoError(str(e)) from e
     exif = preprocess.extract_exif(data)
+    geocode.add_location_name(exif["location"])   # 켜져 있을 때만 좌표 → 주소 (실패해도 등록 진행)
     screenshot = preprocess.is_screenshot(file_name, raw, exif)
     img = preprocess.normalize(raw)
     jpeg = preprocess.to_jpeg_bytes(img)

@@ -38,11 +38,10 @@ def is_ai_configured() -> bool:
 
 
 def lookup_photo_detail(photo_id: str) -> dict:
-    """등록된 사진의 상세 정보를 반환한다."""
+    """등록된 사진의 상세 정보를 반환한다.
+    챗봇(외부 API)에 넘기는 값이라 내 PC 경로가 빠진 get_photo_detail()을 쓴다."""
 
-    photo = data_manager.get_photo(photo_id)
-
-    return photo or {}
+    return data_manager.get_photo_detail(photo_id)
 
 
 def lookup_photo_category(photo_id: str) -> dict:
@@ -89,7 +88,7 @@ def initialize_ai():
         api_client=client,
         store_id=store_id,
         model="gpt-4.1-mini",
-        score_threshold=0.5,
+        score_threshold=0.3,
         max_results=10,
         max_tool_rounds=5,
     )

@@ -3,10 +3,6 @@ from __future__ import annotations
 
 from html import escape
 import hashlib
-import subprocess
-import sys
-import json
-from system.web_ui.dashboard import select_folder, set_photo_folder
 from pathlib import Path
 
 import streamlit as st
@@ -55,7 +51,8 @@ def render_photo_detail(photo_id: str) -> None:
             st.image(photo["abs_image_path"], width="stretch")
         except Exception:
             st.warning("저장된 이미지를 불러올 수 없습니다.")
-        st.caption("앱에 저장된 전처리 이미지입니다. 로컬 등록은 설명·키워드·OCR을 생성하지 않습니다.")
+        if not photo.get("summary"):
+            st.caption("앱에 저장된 전처리 이미지입니다. 로컬 모드로 등록해 설명·키워드·OCR이 없습니다.")
         st.divider()
         left, right = st.columns(2)
         with left:
@@ -65,7 +62,13 @@ def render_photo_detail(photo_id: str) -> None:
             st.write("**카테고리**", photo["category"])
         with right:
             location = photo.get("location")
-            st.write("**촬영 위치**", f"위도 {location['lat']}, 경도 {location['lon']}" if location else "정보 없음")
+            if not location:
+                place = "정보 없음"
+            elif location.get("name"):
+                place = location["name"]
+            else:   # 주소 변환 전·실패한 사진은 좌표로
+                place = f"위도 {location['lat']}, 경도 {location['lon']}"
+            st.write("**촬영 위치**", place)
             st.write("**키워드**", ", ".join(photo.get("keywords", [])) or "정보 없음")
             st.write("**분류 신뢰도**", f"{photo['confidence']:.0%}")
             st.write("**수동 수정**", "예" if photo.get("is_manual_category") else "아니오")
@@ -84,7 +87,7 @@ def render_photo_detail(photo_id: str) -> None:
             st.session_state.flash_message = "카테고리를 수정했습니다. 수동 수정한 분류는 일괄 재분류에서 보호됩니다."
             st.rerun()
         with st.expander("사진 삭제"):
-            st.caption("앱의 이미지 복사본과 정보를 삭제합니다. 사용자 원본은 유지되며 외부 검색 서비스는 호출하지 않습니다.")
+            st.caption("앱의 이미지 복사본과 정보, 검색용 데이터를 삭제합니다. 사용자 원본 사진은 그대로 남습니다.")
             confirmed = st.checkbox("이 사진을 앱에서 삭제합니다", key=f"confirm_delete_{photo_id}")
             if st.button("삭제하기", key=f"delete_{photo_id}", disabled=not confirmed):
                 deleted = services.delete_photo(photo_id)
@@ -119,8 +122,10 @@ def render_gallery(photos: list[dict], key: str) -> None:
                     st.html(f'<div class="photo-category">{escape(photo["category"])}</div><div class="photo-summary">{escape(photo.get("summary") or photo["file_name"])}</div><div class="photo-filename">{escape(photo["file_name"])}</div>')
                     if photo.get("pending"):
                         st.caption("미등록 · 분석 대기")
+                    elif photo.get("is_manual_category"):
+                        st.caption("직접 수정한 분류")
                     else:
-                        st.caption(f"분류 신뢰도 {photo['confidence']:.1%}")
+                        st.caption(f"신뢰도 {photo['confidence']:.0%}")
                     if st.button("사진 보기", key=f"detail_{key}_{photo['photo_id']}", width="stretch"):
                         close_detail()
                         if photo.get("pending"):
@@ -174,72 +179,12 @@ def folder_photos():
     return result
 
 
-def select_image_files():
-    """별도 프로세스에서 Windows 파일 선택 창을 실행한다."""
-    script = """
-import json, tkinter as tk
-from tkinter import filedialog
-root = tk.Tk()
-root.withdraw()
-root.attributes('-topmost', True)
-try:
-    paths = filedialog.askopenfilenames(parent=root, title='사진 선택',
-        filetypes=[('이미지', '*.jpg *.jpeg *.png *.webp *.bmp *.heic *.heif'), ('모든 파일', '*.*')])
-    print(json.dumps(list(paths)))
-finally:
-    root.destroy()
-"""
-    result = subprocess.run([sys.executable, "-c", script], capture_output=True,
-                            text=True, encoding="utf-8", timeout=300, check=True)
-    return json.loads(result.stdout)
-
-
 def reset_selection_view():
     close_detail()
     st.session_state.update(gallery_page=1, search_page=1, has_searched=False,
                             search_photo_ids=[], search_answer="", search_history=[], browse_category="전체")
-    for key in ("browse_date_from", "browse_date_to", "browse_category_filter", "ai_search_category", "ai_search_query"):
+    for key in ("browse_date_from", "browse_date_to", "browse_category_pills", "ai_search_query"):
         st.session_state.pop(key, None)
-
-
-def render_folder_selector():
-    current = st.session_state.get("photo_path", "")
-    st.caption("현재 사진 폴더")
-    st.text(current or "선택한 폴더 없음")
-    left, middle, right = st.columns(3)
-    with left:
-        if st.button("📂 폴더 선택 / 변경", key="gallery_folder_select", width="stretch"):
-            try:
-                folder = select_folder()
-                if folder:
-                    set_photo_folder(folder)
-                    reset_selection_view()
-                    st.rerun()
-            except Exception as error:
-                st.error(services.format_error(error))
-    with middle:
-        if st.button("🖼 사진 선택 / 추가", key="gallery_file_select", width="stretch"):
-            try:
-                paths = select_image_files()
-                if paths:
-                    valid = services.list_selected_images(paths)
-                    if not valid:
-                        st.warning("지원되는 원본 사진이 없습니다.")
-                    else:
-                        old = st.session_state.get("selected_image_paths", [])
-                        st.session_state.selected_image_paths = list(dict.fromkeys(old + [p["source_path"] for p in valid]))
-                        reset_selection_view()
-                        st.rerun()
-            except Exception as error:
-                st.error(services.format_error(error))
-    with right:
-        if st.button("목록 초기화", key="clear_selection", width="stretch"):
-            st.session_state.update(photo_path="", selected_image_paths=[], photo_folder_input="")
-            for key in ("folder_scan", "scanned_input", "registration_result", "folder_message"):
-                st.session_state.pop(key, None)
-            reset_selection_view()
-            st.rerun()
-    st.caption(f"개별 선택 사진: {len(st.session_state.get('selected_image_paths', []))}장 · 초기화는 원본을 삭제하지 않습니다.")
 
 
 @st.dialog("원본 사진 상세 정보", width="large", on_dismiss=close_detail)
@@ -253,6 +198,11 @@ def render_raw_detail(photo):
 
 
 def render_app():
+    # 폴더를 아직 고르지 않았으면 (새로고침 포함) 갤러리 대신 대시보드로 돌려보냄
+    if not st.session_state.get("photo_path"):
+        st.session_state.folder_error = "먼저 사진 폴더를 선택해 주세요."
+        st.switch_page(str(UI_DIR / "dashboard.py"))
+
     # 상단 헤더
     title, back = st.columns(
         [8, 2],
@@ -260,8 +210,11 @@ def render_app():
     )
 
     with title:
+        # 로고를 누르면 검색 결과·필터를 지우고 갤러리 첫 화면(전체 사진)으로
+        if st.button("Gallery AI", key="brand_home"):
+            reset_selection_view()
+            st.rerun()
         st.html("""
-            <div class="brand-name">Gallery AI</div>
             <div class="brand-description">
                 지능형 이미지 검색 서비스
             </div>
@@ -281,17 +234,6 @@ def render_app():
     if st.session_state.get("flash_message"):
         st.success(st.session_state.pop("flash_message"))
 
-    # 검색 화면 제목
-    st.html("""
-        <h1 class="search-heading">
-            어떤 사진을 찾으시나요?
-        </h1>
-        <p class="search-description">
-            기억나는 장소나 상황을 입력하면
-            관련 사진을 찾아드립니다.
-        </p>
-    """)
-
     # 세션 상태 초기화
     defaults = {
         "search_history": [],
@@ -308,8 +250,7 @@ def render_app():
         if key not in st.session_state:
             st.session_state[key] = value
 
-    render_folder_selector()
-    st.divider()
+    # 폴더 선택은 대시보드에서만 (위의 '대시보드로 이동'), 갤러리에서는 고른 폴더의 사진만 보여 줌
     try:
         current_photos = folder_photos()
     except Exception as error:
@@ -317,23 +258,15 @@ def render_app():
         current_photos = []
     current_by_id = {p["photo_id"]: p for p in current_photos}
 
-    # 미분류는 검색 카테고리에서 제외
+    # 둘러보기 카테고리 (미분류는 전체에서만 보임)
     categories = ["전체", *config.CATEGORIES]
 
-    # AI 검색창
+    # AI 검색창: 카테고리는 문장으로 말하면 챗봇이 알아서 거름 (예: 맛집 사진 보여줘)
     with st.form("ai_search_form"):
-        category_col, query_col, button_col = st.columns(
-            [2, 8, 2],
+        query_col, button_col = st.columns(
+            [8, 2],
             vertical_alignment="bottom"
         )
-
-        with category_col:
-            category = st.selectbox(
-                "카테고리",
-                categories,
-                label_visibility="collapsed",
-                key="ai_search_category"
-            )
 
         with query_col:
             query = st.text_input(
@@ -352,11 +285,8 @@ def render_app():
 
     # 검색 실행
     if submitted:
-        selected_category = (
-            None if category == "전체" else category
-        )
+        selected_category = None
 
-        st.session_state.browse_category = category
         st.session_state.search_page = 1
         st.session_state.gallery_page = 1
         st.session_state.search_photo_ids = []
@@ -380,7 +310,8 @@ def render_app():
 
                         answer = result.get("answer", "")
                         photo_ids = [pid for pid in result.get("photo_ids", []) if pid in current_by_id]
-                        answer = f"선택한 사진에서 확인된 AI 검색 결과: {len(photo_ids)}장"
+                        count_note = f"선택한 사진에서 확인된 AI 검색 결과: {len(photo_ids)}장"
+                        answer = f"{answer}\n\n{count_note}" if answer else count_note
 
                         st.session_state.search_history.extend([
                             {
@@ -435,10 +366,8 @@ def render_app():
             except Exception as error:
                 st.error(services.format_error(error))
 
-    # AI 연결 상태
-    if services.is_ai_configured():
-        st.caption("AI 자연어 검색 모드 · API 설정 감지됨")
-    else:
+    # 로컬 모드일 때만 안내 (AI 모드는 기본이라 따로 표시하지 않음)
+    if not services.is_ai_configured():
         st.caption(
             "로컬 키워드 검색 모드 · "
             "AI 자연어 검색은 API 설정 후 사용할 수 있습니다."
@@ -478,34 +407,29 @@ def render_app():
     else:
         st.subheader("사진 둘러보기")
 
-        st.caption(
-            "검색어를 입력하여 원하는 사진을 찾아보세요."
+        # 카테고리는 버튼으로 바로 고르기 (괄호 안은 장수, 미분류는 전체에서만)
+        counts = {name: sum(p["category"] == name for p in current_photos) for name in config.CATEGORIES}
+        if st.session_state.browse_category not in categories:
+            st.session_state.browse_category = "전체"
+        picked = st.segmented_control(
+            "카테고리",
+            categories,
+            default=st.session_state.browse_category,
+            format_func=lambda name: f"{name} ({len(current_photos) if name == '전체' else counts[name]})",
+            label_visibility="collapsed",
+            key="browse_category_pills",
         )
+        picked = picked or "전체"   # 선택한 버튼을 다시 눌러 해제하면 전체 보기
+        if picked != st.session_state.browse_category:
+            st.session_state.browse_category = picked
+            st.session_state.gallery_page = 1
 
-        with st.expander("기간 및 카테고리 필터"):
+        with st.expander("기간 필터"):
             with st.form("gallery_filter_form"):
-                col1, col2, col3, col4 = st.columns(
-                    [3, 3, 3, 2],
+                col2, col3, col4 = st.columns(
+                    [3, 3, 2],
                     vertical_alignment="bottom"
                 )
-
-                with col1:
-                    current_category = (
-                        st.session_state.browse_category
-                    )
-
-                    category_index = (
-                        categories.index(current_category)
-                        if current_category in categories
-                        else 0
-                    )
-
-                    gallery_category = st.selectbox(
-                        "카테고리",
-                        categories,
-                        index=category_index,
-                        key="browse_category_filter"
-                    )
 
                 with col2:
                     date_from = st.date_input(
@@ -530,9 +454,6 @@ def render_app():
                     )
 
             if apply_filter:
-                st.session_state.browse_category = (
-                    gallery_category
-                )
                 st.session_state.browse_date_from = date_from
                 st.session_state.browse_date_to = date_to
                 st.session_state.gallery_page = 1

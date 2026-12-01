@@ -9,7 +9,7 @@ client = None
 vector_store_id = None
 
 MODEL = "gpt-4.1-mini"
-SCORE_THRESHOLD = 0.5
+SCORE_THRESHOLD = 0.3   # 0.5 는 '디저트'→아이스크림처럼 뜻이 가까운 사진까지 버려서 낮춤 (12-01). 최종 선택은 챗봇이 함
 MAX_RESULTS = 10
 MAX_TOOL_ROUNDS = 5
 
@@ -17,7 +17,7 @@ def configure_search(
     api_client,
     store_id: str,
     model: str = "gpt-4.1-mini",
-    score_threshold: float = 0.5,
+    score_threshold: float = 0.3,
     max_results: int = 10,
     max_tool_rounds: int = 5
 ) -> None:

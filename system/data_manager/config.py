@@ -70,7 +70,17 @@ USE_MOCK_VISION = True
 USE_MOCK_CLASSIFIER = True
 USE_MOCK_VECTOR_STORE = True
 
-SCHEMA_VERSION = "1.2"                 # 1.1: is_manual_category 추가 / 1.2: source_path 추가 (2026-11-30)
+# ── 촬영 위치 주소 변환 (geocode.py) ─────────────────────────
+# True 이면 등록 때 GPS 좌표를 OpenStreetMap 으로 보내 한국어 주소로 바꿉니다 (사진은 안 보냄).
+# 기본은 False (외부 전송 없음). 웹 화면의 AI 모드에서 켭니다. 팀 결정 (2026-12-01)
+USE_REVERSE_GEOCODE = False
+GEOCODE_URL = "https://nominatim.openstreetmap.org/reverse"
+GEOCODE_USER_AGENT = "ReCall-gallery-search/1.0 (education project)"
+GEOCODE_ZOOM = 14                      # 14 = 동·읍 수준 (높을수록 도로명까지)
+GEOCODE_MIN_INTERVAL = 1.1             # Nominatim 규칙: 1초에 1번 이하
+GEOCODE_TIMEOUT = 10.0
+
+SCHEMA_VERSION = "1.3"                 # 1.1: is_manual_category / 1.2: source_path / 1.3: location.name·country (2026-12-01)
 
 # 시간대 없는 날짜(EXIF 촬영일, 등록일)를 유닉스 시간으로 바꿀 때 기준 (한국 시간)
 LOCAL_TZ = timezone(timedelta(hours=9))

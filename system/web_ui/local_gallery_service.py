@@ -15,15 +15,35 @@ from system.data_manager import PhotoError, config
 MAX_FOLDER_IMAGES = 20
 
 
-def run_local_operation(request: dict, on_progress=None, timeout: int = 300):
-    request = {**request, "data_dir": str(config.DATA_DIR.resolve())}
+def _worker_environment(request: dict) -> dict:
     environment = os.environ.copy()
     environment.update({
         "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
         "HF_HUB_DISABLE_TELEMETRY": "1", "PYTHONIOENCODING": "utf-8",
     })
-    for key in ("OPENAI_API_KEY", "VECTOR_STORE_ID"):
-        environment.pop(key, None)
+    # AI 모드가 아니면 작업 프로세스에 API 키를 넘기지 않는다
+    if request.get("use_ai") is not True:
+        for key in ("OPENAI_API_KEY", "VECTOR_STORE_ID"):
+            environment.pop(key, None)
+    return environment
+
+
+def start_background_operation(request: dict) -> None:
+    """결과를 기다리지 않는 작업 (예: 검색 문서 교체). 화면은 바로 다음으로 넘어간다."""
+    request = {**request, "data_dir": str(config.DATA_DIR.resolve())}
+    process = subprocess.Popen(
+        [sys.executable, "-B", "-u", "-m", "system.web_ui.local_gallery_worker"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        text=True, encoding="utf-8", cwd=str(config.PROJECT_ROOT),
+        env=_worker_environment(request), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    process.stdin.write(json.dumps(request, ensure_ascii=True))
+    process.stdin.close()
+
+
+def run_local_operation(request: dict, on_progress=None, timeout: int = 300):
+    request = {**request, "data_dir": str(config.DATA_DIR.resolve())}
+    environment = _worker_environment(request)
     events: queue.Queue = queue.Queue()
     diagnostics: deque = deque(maxlen=40)
     process = None

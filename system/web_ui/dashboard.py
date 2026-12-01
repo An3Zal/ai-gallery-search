@@ -7,6 +7,7 @@ from tkinter import filedialog
 
 import streamlit as st
 
+from system.data_manager import config
 from system.web_ui import services
 
 UI_DIR = Path(__file__).resolve().parent
@@ -85,6 +86,10 @@ def set_photo_folder(raw: str) -> None:
         "사진 폴더 경로가 설정되었습니다."
     )
 
+    # 이미 모두 분석된 폴더면 화면을 그릴 때 바로 갤러리로 이동 (콜백 안에서는 페이지를 바꿀 수 없음)
+    if scan["total"] and not scan["new"]:
+        st.session_state.go_gallery = True
+
 
 # ==================================================
 # 직접 입력한 경로 확인
@@ -140,27 +145,31 @@ def open_gallery() -> None:
     st.switch_page(str(UI_DIR / "app.py"))
 
 
-# ==================================================
-# 시스템 연동 상태
-# ==================================================
-def render_review(status: services.ServiceStatus) -> None:
+# 사진 1장 처리 예상 시간(초): AI 모드는 Vision + Vector Store 색인 실측 약 15초, 로컬 모드는 분류만 약 2초
+SECONDS_PER_PHOTO_AI = 15
+SECONDS_PER_PHOTO_LOCAL = 2
+BATCH_SIZE = 20   # 작업 프로세스 한 번에 처리할 장수 (시간 초과 방지)
 
-    with st.expander("연동 상태 · 수동 검토 필요"):
 
-        st.write(
-            "자동 분류: 실제 SigLIP 2 + joblib 모델"
-        )
+def register_all(path: str, total: int, bar) -> dict:
+    """새 사진을 BATCH_SIZE장씩 나눠 끝까지 등록하고 결과를 합친다."""
+    summary = {"registered": 0, "duplicates": 0, "failed": [], "remaining": total}
+    for _ in range(total // BATCH_SIZE + 2):
+        before = summary["registered"] + summary["duplicates"]
 
-        st.write(
-            "설명·키워드·OCR 생성: 아직 연동 전"
-        )
+        def on_progress(done, todo, name, before=before):
+            current = min(before + done, total)
+            bar.progress(current / max(total, 1), text=f"{current}/{total}장 분석 중 · {name}")
 
-        st.write(
-            "사진 등록 시 외부 API·Vector Store: 사용 안 함"
-        )
-
-        for item in status.review_items:
-            st.caption("• " + item)
+        result = services.register_folder(path, limit=BATCH_SIZE, on_progress=on_progress)
+        summary["registered"] += result["registered"]
+        summary["duplicates"] += result["duplicates"]
+        summary["failed"] = result["failed"]
+        summary["remaining"] = result["remaining"]
+        # 남은 사진이 없거나, 이번 묶음에서 새로 처리된 사진이 없으면 (실패만 남음) 멈춘다
+        if not result["remaining"] or not (result["registered"] or result["duplicates"]):
+            break
+    return summary
 
 
 # ==================================================
@@ -172,12 +181,7 @@ def render_folder_settings(
 
     with st.container(key="photo_folder_panel"):
 
-        st.subheader("사진 폴더 경로 설정")
-
-        st.caption(
-            "갤러리에서 불러올 사진 폴더를 선택하세요. "
-            "경로를 직접 입력할 수도 있습니다."
-        )
+        st.html('<p class="folder-title">사진 폴더 경로</p>')
 
         # 기존에 선택한 폴더 경로 유지
         if "photo_folder_input" not in st.session_state:
@@ -187,36 +191,32 @@ def render_folder_settings(
             )
 
         # ------------------------------------------
-        # 경로 입력 및 폴더 선택
+        # 경로 입력(Enter로 확인) · 폴더 선택을 한 줄로
         # ------------------------------------------
-        left, right = st.columns(
-            [5, 1.4],
+        path_col, browse_col = st.columns(
+            [5, 1.7],
             vertical_alignment="bottom",
         )
 
-        with left:
+        with path_col:
 
             st.text_input(
                 "사진 폴더 경로",
                 key="photo_folder_input",
-                placeholder=r"C:\Users\사용자\Pictures",
+                placeholder=r"경로 입력 후 Enter (예: C:\Users\사용자\Pictures)",
                 label_visibility="collapsed",
+                on_change=confirm_folder,
             )
 
-        with right:
+        with browse_col:
 
             st.button(
                 "📂 폴더 선택",
                 key="browse_photo_folder",
                 on_click=browse_folder,
+                type="primary",
                 use_container_width=True,
             )
-
-        st.button(
-            "경로 확인",
-            key="confirm_photo_folder",
-            on_click=confirm_folder,
-        )
 
         # ------------------------------------------
         # 경로 설정 결과
@@ -228,15 +228,11 @@ def render_folder_settings(
         if error_message:
             st.error(error_message)
 
-        success_message = st.session_state.pop(
-            "folder_message", None
-        )
-
-        if success_message:
-            st.success(success_message)
+        # 경로 설정 성공 알림은 사진 수가 바로 보이므로 표시하지 않는다
+        st.session_state.pop("folder_message", None)
 
         # ------------------------------------------
-        # 사진 폴더 현황
+        # 사진 폴더 현황 (한 줄 요약)
         # ------------------------------------------
         scan = st.session_state.get("folder_scan")
 
@@ -250,52 +246,21 @@ def render_folder_settings(
 
         if scan and confirmed:
 
-            a, b, c = st.columns(3)
+            if scan["new"]:
+                per_photo = SECONDS_PER_PHOTO_AI if status.search_ready else SECONDS_PER_PHOTO_LOCAL
+                minutes = max(1, round(scan["new"] * per_photo / 60))
+                summary = f"새 사진 {scan['new']:,}장 · 약 {minutes}분"
+                if status.search_ready:
+                    summary += f" · 약 {scan['new'] * config.EST_KRW_PER_PHOTO:,.0f}원"
+                if scan["registered"]:
+                    summary += f" (이미 등록된 {scan['registered']:,}장은 건너뜀)"
+                st.html(f'<p class="folder-summary">{summary}</p>')
 
-            a.metric(
-                "폴더의 사진",
-                f"{scan['total']:,}장",
-            )
-
-            b.metric(
-                "새 사진",
-                f"{scan['new']:,}장",
-            )
-
-            c.metric(
-                "이미 등록된 경로",
-                f"{scan['registered']:,}장",
-            )
-
-            st.info(
-                "폴더 선택과 사진 등록은 별개의 기능입니다. "
-                "새 사진 등록 시 실제 joblib 모델로 분류합니다. "
-                "사진은 외부로 전송하지 않습니다."
-            )
-
-            # --------------------------------------
-            # 등록할 사진 장수 설정
-            # --------------------------------------
-            limit = int(
-                st.number_input(
-                    "이번에 등록할 최대 장수 (최대 20장)",
-                    min_value=1,
-                    max_value=20,
-                    value=20,
-                    step=1,
-                    key="folder_register_limit",
+                st.caption(
+                    "사진이 OpenAI로 전송돼요. 개인정보가 담긴 사진은 빼 주세요."
+                    if status.search_ready else
+                    "사진은 외부로 전송하지 않아요."
                 )
-            )
-
-            st.caption(
-                f"이번 처리 대상: 최대 "
-                f"{min(scan['new'], limit)}개"
-            )
-
-            st.caption(
-                "모델을 먼저 준비한 뒤 등록합니다. "
-                "첫 로딩에는 시간이 걸릴 수 있습니다."
-            )
 
             if status.registration_blockers:
 
@@ -304,33 +269,26 @@ def render_folder_settings(
                 )
 
             # --------------------------------------
-            # 실제 모델을 이용한 사진 등록
+            # 사진 분석: 20장씩 나눠 끝까지 자동 처리
             # --------------------------------------
-            if st.button(
-                "새 사진 등록",
+            if scan["new"] and st.button(
+                "사진 분석 시작",
                 type="primary",
                 key="register_folder",
-                disabled=(
-                    not scan["new"]
-                    or bool(status.registration_blockers)
-                ),
+                disabled=bool(status.registration_blockers),
             ):
 
                 bar = st.progress(
                     0.0,
-                    text="로컬 SigLIP·joblib 모델을 준비합니다.",
+                    text="분류 모델을 준비하고 있어요. 처음에는 시간이 조금 걸려요.",
                 )
 
                 try:
 
-                    result = services.register_folder(
+                    result = register_all(
                         st.session_state.photo_path,
-                        limit=limit,
-                        on_progress=lambda done, todo, name:
-                            bar.progress(
-                                done / max(todo, 1),
-                                text=f"{done}/{todo} · {name}",
-                            ),
+                        scan["new"],
+                        bar,
                     )
 
                     st.session_state.registration_result = (
@@ -344,6 +302,12 @@ def render_folder_settings(
                     )
 
                     st.session_state.gallery_page = 1
+
+                    # 실패한 사진이 없으면 바로 갤러리로 이동 (실패가 있으면 이유를 보도록 이 화면에 머묾)
+                    if not result["failed"]:
+                        st.session_state.flash_message = f"{result['registered']}장 분석 완료"
+                        st.session_state.pop("registration_result", None)
+                        open_gallery()
 
                     st.rerun()
 
@@ -371,27 +335,25 @@ def render_folder_settings(
             # --------------------------------------
             if scan["total"] == 0:
 
-                st.info(
-                    "지원하는 사진이 없습니다. "
-                    "JPG, PNG, WEBP, BMP, HEIC/HEIF 등을 "
-                    "확인해 주세요."
+                st.caption(
+                    "지원하는 사진이 없어요. "
+                    "JPG, PNG, WEBP, BMP, HEIC/HEIF 파일을 확인해 주세요."
                 )
 
             elif scan["new"] == 0:
 
-                st.success(
-                    "이 폴더 경로의 사진은 모두 등록되어 있습니다."
+                st.caption(
+                    f"이 폴더의 사진 {scan['total']:,}장은 모두 분석되어 있어요."
                 )
 
         elif scan:
 
             st.caption(
-                "변경한 경로를 적용하려면 "
-                "경로 확인 버튼을 눌러 주세요."
+                "바꾼 경로를 적용하려면 Enter를 눌러 주세요."
             )
 
         # ------------------------------------------
-        # 사진 등록 결과
+        # 사진 분석 결과
         # ------------------------------------------
         result = st.session_state.get(
             "registration_result"
@@ -399,35 +361,19 @@ def render_folder_settings(
 
         if result and confirmed:
 
-            st.success(
-                f"등록 {result['registered']}장 · "
-                f"중복 {result['duplicates']}장 · "
-                f"실패 {len(result['failed'])}장 · "
-                f"남음 {result['remaining']}장"
-            )
+            done_text = f"{result['registered']}장 분석 완료"
+            if result["duplicates"]:
+                done_text += f" · 같은 사진 {result['duplicates']}장 건너뜀"
+            if result["failed"]:
+                done_text += f" · 실패 {len(result['failed'])}장"
+            st.success(done_text)
 
             for failed in result["failed"]:
 
-                st.warning(
+                st.caption(
                     f"{failed['file']}: "
                     f"{services.format_error(RuntimeError(failed['error']))}"
                 )
-
-        # ------------------------------------------
-        # 현재 선택된 사진 폴더
-        # ------------------------------------------
-        st.caption(
-            "현재 선택한 사진 폴더: "
-            + (
-                st.session_state.get("photo_path", "")
-                or "선택한 폴더 없음"
-            )
-        )
-
-        st.caption(
-            "이미 등록한 사진은 건너뜁니다. "
-            "기존 Mock 사진은 자동 재분류하지 않습니다."
-        )
 
 
 # ==================================================
@@ -436,6 +382,10 @@ def render_folder_settings(
 def render_dashboard() -> None:
 
     status = services.initialize_services()
+
+    # 확인한 폴더의 사진이 이미 모두 분석되어 있으면 바로 갤러리로
+    if st.session_state.pop("go_gallery", False):
+        open_gallery()
 
     with st.container(key="dashboard_body"):
 
@@ -499,31 +449,8 @@ def render_dashboard() -> None:
         # ------------------------------------------
         render_folder_settings(status)
 
-        # ------------------------------------------
-        # 독립 joblib 모델 테스트
-        # ------------------------------------------
-        with st.container(border=True):
-
-            st.write("**joblib 모델 테스트**")
-
-            st.caption(
-                "갤러리 등록 없이 여러 사진의 실제 분류 결과와 "
-                "신뢰도를 확인합니다. 외부 API는 사용하지 않습니다."
-            )
-
-            if st.button(
-                "사진 업로드 · 모델 테스트",
-                key="open_model_test",
-            ):
-
-                st.switch_page(
-                    str(UI_DIR / "model_test.py")
-                )
-
-        # ------------------------------------------
-        # 시스템 연동 상태
-        # ------------------------------------------
-        render_review(status)
+        # joblib 모델 테스트와 연동 상태 패널은 개발용이라 대시보드에서 뺌
+        # (모델 테스트는 주소 /model-test 로 열 수 있음)
 
 
 if __name__ == "__main__":

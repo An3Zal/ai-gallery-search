@@ -1,6 +1,6 @@
 # data_manager: 내부 시스템 및 데이터 관리
 
-담당: 김민혁 · 브랜치 `feature/data-system` · 스키마 버전 `1.2`
+담당: 김민혁 · 브랜치 `feature/data-system` · 스키마 버전 `1.3`
 
 사진 등록부터 분석, 분류, 저장, 조회, 삭제까지 처리합니다. 다른 팀원은 **4번의 함수만** 쓰면 됩니다.
 지금은 **Mock 모드**라서 OpenAI Vision, 분류 모델, Vector Store 없이도 전부 동작합니다.
@@ -17,6 +17,7 @@ python scripts/make_mock_data.py --reset   # 가짜 사진 22장 생성 + 등록
 | --- | --- |
 | `scripts/make_mock_data.py --reset` | Mock 사진 22장 생성·등록 (`data/recall/`만 초기화, 모델 팀 데이터는 그대로) |
 | `scripts/reclassify_all.py` | 카테고리·모델이 바뀌었을 때 전체 재분류 (Vision 재호출 없음, 직접 고친 사진은 제외) |
+| `scripts/add_location_names.py` | 이미 등록된 사진에 촬영 위치 주소 채우기 (`--sync`면 검색 문서도 교체) |
 | `scripts/test_vision.py 사진.jpg` | 실제 Vision 단건 테스트. 저장 안 함, 비용 발생 |
 | `scripts/bulk_register.py 폴더 [--real] [--limit N]` | 폴더 사진 일괄 등록 + 장당 시간·토큰·예상 비용 측정. `--real`은 시작 전 확인 질문 |
 
@@ -72,7 +73,7 @@ recall/
   "height": 1024,
   "registered_at": "2026-11-28T16:20:00",
   "taken_at": "2026-10-03T13:22:00",
-  "location": {"lat": 37.5665, "lon": 126.978},
+  "location": {"lat": 37.5665, "lon": 126.978, "name": "서울특별시 중구 명동", "country": "대한민국"},
   "is_screenshot": false,
   "description": "흰 접시에 놓인 딸기 생크림 케이크 한 조각, 카페 디저트",
   "keywords": ["딸기", "케이크", "생크림", "디저트", "카페"],
@@ -82,7 +83,7 @@ recall/
   "confidence": 0.87,
   "is_manual_category": false,
   "vector_file_id": "file_abc123",
-  "schema_version": "1.2"
+  "schema_version": "1.3"
 }
 ```
 
@@ -96,7 +97,7 @@ recall/
 | `width`, `height` | int | ✓ | 저장된 이미지 크기 | 전처리 |
 | `registered_at` | str | ✓ | 등록 시각 (ISO 8601) | 저장 |
 | `taken_at` | str \| null | | 촬영 시각. EXIF 없으면 `null` (카톡 전송 사진 등) | EXIF |
-| `location` | obj \| null | | `{"lat", "lon"}`. 없으면 `null` | EXIF |
+| `location` | obj \| null | | `{"lat", "lon", "name"?, "country"?}`. 없으면 `null`. `name`(예: "서울특별시 중구 명동", 해외는 "일본 오사카부 …")·`country`는 주소 변환을 켰을 때만 (1.3) | EXIF + OpenStreetMap |
 | `is_screenshot` | bool | ✓ | 스크린샷 추정 여부 | 전처리 |
 | `description` | str | ✓ | 검색용 사진 설명 | Vision |
 | `keywords` | list[str] | ✓ | 검색 키워드 5~10개 | Vision |
@@ -106,7 +107,7 @@ recall/
 | `confidence` | float | ✓ | 0~1. 직접 고친 사진은 `1.0` | 분류 모델 |
 | `is_manual_category` | bool | | 사용자가 직접 고친 카테고리면 `true`. 재분류에서 제외. 1.0 데이터엔 없음 (`false`로 보면 됨) | `update_category` |
 | `vector_file_id` | str \| null | | Vector Store 파일 ID | 검색 연동 |
-| `schema_version` | str | ✓ | 형식 버전 (`1.1`: `is_manual_category` 추가, `1.2`: `source_path` 추가) | 저장 |
+| `schema_version` | str | ✓ | 형식 버전 (`1.1`: `is_manual_category` 추가, `1.2`: `source_path` 추가, `1.3`: `location.name`·`country` 추가) | 저장 |
 
 ## 4. 제공 함수
 
@@ -215,7 +216,7 @@ register_photo(file)
 - **검색 (김서현님)** · 2026-11-29 합의
   - 데이터 쪽이 `vector_store.build_search_document(record)`로 검색 문서를 만들어 넘겨요.
     `{"photo_id": str, "text": str, "attributes": dict}` (파일 이름 `{photo_id}.txt`는 검색 쪽에서 만들어요. 11-30 검색 쪽 구현에 맞춰 변경)
-  - 문서 내용: photo_id, 카테고리, 촬영일(없으면 "없음"), 등록일, 촬영 위치(위도·경도, 있을 때만), 요약, 설명, 키워드, 사진 속 글자
+  - 문서 내용: photo_id, 카테고리, 촬영일(없으면 "없음"), 등록일, 촬영 위치(주소가 있으면 "서울특별시 강남구 신사동 (대한민국)"처럼 주소 + 위도·경도, 없으면 위도·경도만. 있을 때만), 요약, 설명, 키워드, 사진 속 글자
   - attributes: `photo_id`, `category`, `has_taken_at`, `registered_ts`, `is_screenshot`, `taken_ts`(촬영일 있을 때만). 시간은 한국 시간 기준 유닉스 초
   - 검색 쪽(`system/search/vector_store.py`)이 구현할 함수
     - `add_to_vector_store(document) -> file_id`
@@ -229,4 +230,4 @@ register_photo(file)
     - 사진이 없으면 데이터 쪽은 `PhotoError`를 던지고, 검색 쪽 `tools.py`가 잡아서 `{}`로 처리
     - 검색 쪽 삭제·갱신 때 OpenAI Files의 TXT 파일도 함께 삭제, 카테고리는 `config.ALL_CATEGORIES`를 불러 씀
     - 챗봇: `ask_chatbot(message, history) -> {"answer": str, "photo_ids": list[str]}` (박종완님·김서현님 OK, `history` 형식은 맞추는 중)
-    - 역지오코딩(촬영 위치 → 지명)은 핵심 기능 구현 후 결정
+    - 역지오코딩(촬영 위치 → 지명): 12-01 OpenStreetMap(Nominatim)으로 결정. `geocode.py`, `config.USE_REVERSE_GEOCODE`(기본 False, 웹 AI 모드에서 켬). 좌표만 전송, 1초 1건, 같은 장소는 `data/recall/geocode_cache.json` 캐시

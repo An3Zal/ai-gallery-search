@@ -48,7 +48,13 @@ def build_search_document(record: dict[str, Any]) -> dict[str, Any]:
     ]
     if location:
         lat, lon = location["lat"], location["lon"]
-        lines.append(f"촬영 위치: 위도 {lat:.5f}, 경도 {lon:.5f}")
+        name, country = location.get("name"), location.get("country")
+        if name:
+            # 주소를 글로 넣어야 "일본에서 찍은 사진" 같은 검색이 됨 (한국 주소는 나라 이름이 빠져 있어 덧붙임)
+            place = name if not country or country in name else f"{name} ({country})"
+            lines.append(f"촬영 위치: {place} (위도 {lat:.5f}, 경도 {lon:.5f})")
+        else:
+            lines.append(f"촬영 위치: 위도 {lat:.5f}, 경도 {lon:.5f}")
     summary, description, ocr_text = record["summary"], record["description"], record["ocr_text"]
     lines += [
         f"요약: {summary}",

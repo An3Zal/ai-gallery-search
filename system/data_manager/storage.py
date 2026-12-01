@@ -10,7 +10,7 @@ from typing import Any
 from . import config
 
 _INDEX_FIELDS = ("photo_id", "file_name", "source_path", "image_path", "category", "confidence",
-                 "summary", "taken_at", "registered_at", "is_screenshot")
+                 "summary", "taken_at", "registered_at", "is_screenshot", "is_manual_category")
 
 
 def ensure_dirs() -> None:

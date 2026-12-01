@@ -22,7 +22,7 @@ FIELDS: dict[str, tuple[tuple[type, ...], bool, str]] = {
     "height":         ((int,), True,  "저장된 이미지 세로(px)"),
     "registered_at":  ((str,), True,  "등록 시각 ISO 8601"),
     "taken_at":       ((str, type(None)), False, "촬영 시각 ISO 8601. EXIF 없으면 null"),
-    "location":       ((dict, type(None)), False, "{'lat': float, 'lon': float} 또는 null"),
+    "location":       ((dict, type(None)), False, "{'lat': float, 'lon': float, 'name'?: str, 'country'?: str} 또는 null. name·country 는 주소 변환을 켰을 때만 (1.3)"),
     "is_screenshot":  ((bool,), True,  "스크린샷 여부 추정값"),
     "description":    ((str,), True,  "Vision이 만든 사진 설명 (검색용 문장)"),
     "keywords":       ((list,), True,  "Vision이 뽑은 키워드 목록"),
