@@ -2,6 +2,8 @@
 
 사진 → SigLIP 2 NaFlex 임베딩(768차원) → StandardScaler + 로지스틱 회귀 → 카테고리 예측
 
+
+
 ## 파일
 | 파일 | 설명 |
 |---|---|
@@ -9,12 +11,18 @@
 | Predictor_siglip.py | 예측 함수 `predict_category(이미지경로)` |
 | photo_siglip.joblib | 최종 모델 (분류기 + 카테고리 목록 + 임계값) |
 
+
+
 ## 사전학습 모델
 - `google/siglip2-base-patch16-naflex` (Hugging Face)
+
+
 
 ## 성능
 - 공개 테스트 데이터: 100%
 - 직접 수집 사진 185장: 100% (카테고리 균형 가중치 적용)
+
+
 
 ## 다시 학습할 때
 ```
