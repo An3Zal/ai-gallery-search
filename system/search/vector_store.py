@@ -1,3 +1,5 @@
+from typing import Any
+
 from . import settings
 def add_to_vector_store(record: dict) -> str:
 
@@ -25,19 +27,41 @@ def add_to_vector_store(record: dict) -> str:
         purpose="user_data"
     )
 
-    indexed_file = client.vector_stores.files.create_and_poll(
-        vector_store_id=vector_store_id,
-        file_id=uploaded_file.id,
-        attributes=attributes
-    )
-
-    if indexed_file.status != "completed":
-        raise RuntimeError(
-            f"문서 색인화 실패: {photo_id}, "
-            f"file_id={uploaded_file.id}"
+    try:
+        indexed_file = client.vector_stores.files.create_and_poll(
+            vector_store_id=vector_store_id,
+            file_id=uploaded_file.id,
+            attributes=attributes
         )
 
+        if indexed_file.status != "completed":
+            raise RuntimeError(
+                f"문서 색인화 실패: {photo_id}, "
+                f"file_id={uploaded_file.id}"
+            )
+
+    except Exception:
+        # 색인 실패 시 업로드한 TXT가 남지 않도록 정리 (정리 실패는 무시하고 원래 오류를 전달)
+        _discard_uploaded_file(client, vector_store_id, uploaded_file.id)
+        raise
+
     return uploaded_file.id
+
+def _discard_uploaded_file(client: Any, vector_store_id: str, file_id: str) -> None:
+
+    # Vector Store에 붙었을 수도 있으므로 먼저 떼어 낸다
+    try:
+        client.vector_stores.files.delete(
+            vector_store_id=vector_store_id,
+            file_id=file_id
+        )
+    except Exception:
+        pass
+
+    try:
+        client.files.delete(file_id)
+    except Exception:
+        pass
 
 def remove_from_vector_store(file_id: str) -> None:
 
