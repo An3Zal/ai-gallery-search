@@ -1,0 +1,5 @@
+# 화면 CSS(system/web_ui/styles.css)가 밝은 배경 기준이라 테마를 라이트로 고정한다.
+# 없으면 브라우저·OS가 다크 모드일 때 입력창·버튼이 검게 나온다.
+# 저장소 루트에서 streamlit run 할 때 읽힌다.
+[theme]
+base = "light"
