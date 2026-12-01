@@ -11,3 +11,5 @@ streamlit>=1.40
 # 모델 팀 학습 환경: torch 2.15.0+cpu, transformers 5.24.0, scikit-learn 1.9.1
 torch>=2.15
 transformers>=5.24
+sentencepiece>=0.2   # SigLIP 2 문장 처리 (설명 문장 보정, 12-01)
+protobuf>=4.0

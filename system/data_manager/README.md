@@ -184,7 +184,7 @@ register_photo(file)
  ├─ 회전 보정 → RGB 변환 → 긴 변 1024px 축소 → JPEG
  ├─ 스크린샷 판별
  ├─ Vision 분석 (description, keywords, ocr_text, summary)   ← 실제 연동 완료 (기본 Mock). 검색 전용
- ├─ 분류 (저장된 사진 → SigLIP 2 특징 → 로지스틱 회귀)         ← 모델 파일 대기 중 (기본 Mock: 키워드 규칙)
+ ├─ 분류 (저장된 사진 → SigLIP 2 특징 → 로지스틱 회귀 + 설명 문장 보정)   ← 웹 화면은 실제 모델 사용 (기본 Mock: 키워드 규칙)
  ├─ 형식 검증 → 이미지, JSON, index 저장
  └─ 검색 문서 생성 → Vector Store 등록 (실패해도 사진 등록은 유지) ← Mock
 ```
@@ -207,6 +207,8 @@ register_photo(file)
 - **모델학습/평가 팀**
   - 분류는 SigLIP 2 NaFlex 이미지 특징(768차원) + 로지스틱 회귀 (main의 `Train_vit_siglip.py`). 라벨은 데이터 팀 `labeling.py` 번호(0~4)를 그대로 따를게요.
   - 받을 것: `photo_siglip.joblib` (`clf`, `tfidf`, `categories`, `model_name`, `max_patches`, `use_ocr`, `threshold`). 카테고리 순서와 미분류 기준값(현재 0.6)은 이 파일 안의 값을 그대로 써요.
+  - 12-01 설명 문장(DESC) 보정 반영: main `SigLIP/Predictor_siglip.py`처럼 분류기 확률과 "카테고리 설명 문장"과의 유사도 확률을 `DESC_ALPHA`(0.5) 비율로 섞어요 (추가 학습 없음, joblib은 그대로). `DESC`·`DESC_ALPHA`는 `classifier.py`에 복사해 두었고, 모델 파일에 `desc`·`alpha`가 들어 있으면 그 값을 우선 써요. 모델 팀이 문장이나 비율을 바꾸면 `classifier.py`도 맞춰 주세요. 문장 처리에 `sentencepiece` 필요.
+  - 성능 비교: `python scripts/compare_classifier.py 폴더 --detail` (파일 이름이 카테고리 이름으로 시작하는 사진만, 예: `맛집3.jpg`). 12-01 테스트 52장: ALPHA 0 → 정확도 88.5%·Macro F1 0.667, ALPHA 0.5 → 94.2%·0.851. 정보 사진은 쿠폰으로 가는 경우가 늘어남 (1/4).
   - 입력 전처리는 학습 코드 `load_pil()`과 같게 맞춰요: EXIF 회전 보정 → 투명 배경은 흰 배경 → RGB, 비율 유지(`max_num_patches`). `resize_image.py`의 224×224는 쓰지 않아요.
   - 분류는 등록 때 저장한 이미지(긴 변 1024px JPEG)로 해요. 학습 사진과 해상도가 달라도 NaFlex가 `max_num_patches`에 맞춰 줄여서 영향이 작아요.
   - Vision 분석 결과(description, keywords, ocr_text)는 검색 전용이라 학습에는 필요 없어요.

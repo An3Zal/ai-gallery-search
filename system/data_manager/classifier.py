@@ -5,8 +5,10 @@ USE_MOCK_CLASSIFIER=True 이면 Vision 텍스트의 키워드 규칙으로 가�
 False 이면 models/photo_siglip.joblib 로 사진을 분류합니다 (torch, transformers 필요).
 
     사진 → SigLIP 2 이미지 특징(768차원, L2 정규화) → (use_ocr 이면 TF-IDF 글자 특징) → 로지스틱 회귀
+         └→ 카테고리 설명 문장(DESC)과의 유사도 → 두 확률을 DESC_ALPHA 비율로 섞음 (12-01 모델 팀 추가)
 
-전처리·특징 추출은 main 의 Train_vit_siglip.py 와 같게 맞춥니다. 모델 팀 코드가 바뀌면 여기를 맞추세요.
+전처리·특징 추출은 main 의 Train_vit_siglip.py, DESC 보정은 SigLIP/Predictor_siglip.py 와 같게 맞춥니다.
+모델 팀 코드가 바뀌면 여기를 맞추세요. (문장 처리에 sentencepiece 필요)
 
 반환 형식: {"category": str, "confidence": float}
 """
@@ -27,6 +29,54 @@ _MOCK_RULES = {
     "coupon": ["기프티콘", "바코드", "쿠폰", "교환권", "유효기간", "할인권"],
     "fashion": ["코트", "옷", "신발", "운동화", "스니커즈", "코디", "패션", "니트", "청바지", "가방"],
 }
+
+# 카테고리 설명 문장 (main SigLIP/Predictor_siglip.py 의 DESC 그대로, 키는 영어 라벨)
+# 학습 데이터에 부족한 장면(옷가게, 경기 티켓, 시간표 등)을 SigLIP 의 사진↔문장 지식으로 보완 (추가 학습 없음)
+# 모델 파일에 "desc", "alpha" 가 들어 있으면 그 값을 우선 사용
+DESC = {
+    "coupon": [
+        "a mobile coupon or gift card with a barcode",
+        "a mobile ticket for a concert or a sports game",
+        "a paper receipt with prices and a total",
+        "a screenshot of a gift voucher in a messaging app",
+        "a mobile exchange voucher with a round 'purchase confirmed' stamp",
+        "카카오톡 선물하기 교환권 화면",
+    ],
+    "fashion": [
+        "a person wearing a stylish outfit",
+        "a clothing store with clothes on hangers and shelves",
+        "a shop displaying caps, shoes, and bags",
+        "a screenshot of an online clothing store with many outfit photos",
+        "a close-up photo of a jacket, dress, or sneakers",
+        "a mirror selfie showing today's outfit",
+    ],
+    "food": [
+        "a photo of food on a plate",
+        "a photo of a meal at a restaurant",
+        "a photo of a cafe drink and dessert",
+        "a screenshot of a restaurant menu with dish names and prices",
+        "a screenshot of a restaurant review with food photos and star ratings",
+        "a photo of Korean side dishes on a table",
+    ],
+    "information": [
+        "a screenshot of a timetable with many rows of departure times",
+        "a photo of a document, notes, or a textbook page",
+        "a screenshot of a news article or a web page",
+        "a slide or a chart with text and numbers",
+        "a screenshot of a notice or an announcement with long text",
+        "a photo of handwritten study notes",
+    ],
+    "travel": [
+        "a travel photo of scenery or a landmark",
+        "a photo of a beach, mountains, or a city view",
+        "a photo of a hotel room with a bed",
+        "a screenshot of a hotel booking app with room photos and check-in dates",
+        "a photo taken at an airport or from an airplane window",
+        "a photo of a famous tourist attraction",
+    ],
+}
+# 설명 문장 반영 비율 (0 = 학습 분류기만, 1 = 설명 문장만). 모델 팀 Predictor_siglip.py 의 ALPHA
+DESC_ALPHA = 0.5
 
 # 모델 파일에 꼭 있어야 하는 값 (Train_vit_siglip.py 의 joblib.dump 기준)
 _BUNDLE_KEYS = ("clf", "tfidf", "categories", "model_name", "max_patches", "use_ocr")
@@ -88,6 +138,50 @@ def _load_siglip(model_name: str) -> tuple[Any, Any]:
     return AutoModel.from_pretrained(model_name).eval(), AutoImageProcessor.from_pretrained(model_name)
 
 
+@lru_cache(maxsize=1)
+def _desc_vectors(model_name: str) -> tuple[Any, float, float]:
+    """카테고리마다 설명 문장 벡터 평균 (LABEL_NAMES 순서) + SigLIP 점수 크기·보정값. 처음 한 번만 계산."""
+    import numpy as np
+    import torch
+    from transformers import AutoTokenizer
+
+    model, _ = _load_siglip(model_name)
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    desc = _load_bundle().get("desc") or DESC
+    vectors = []
+    for label in config.LABEL_NAMES:
+        texts = [f"This is {sentence}." for sentence in desc[label]]
+        inputs = tokenizer(texts, padding="max_length", max_length=64, return_tensors="pt")
+        with torch.no_grad():
+            out = model.get_text_features(**inputs)
+        feats = out if isinstance(out, torch.Tensor) else out.pooler_output
+        mean = torch.nn.functional.normalize(feats, dim=-1).mean(dim=0)
+        vectors.append(torch.nn.functional.normalize(mean, dim=-1).numpy())
+    return np.stack(vectors), model.logit_scale.exp().item(), model.logit_bias.item()
+
+
+def _desc_proba(image_feats: Any, model_name: str) -> Any:
+    """사진 특징과 설명 문장의 유사도 → 카테고리별 확률 (LABEL_NAMES 순서)"""
+    import numpy as np
+
+    vectors, scale, bias = _desc_vectors(model_name)
+    logits = (image_feats @ vectors.T) * scale + bias
+    logits -= logits.max(axis=1, keepdims=True)
+    e = np.exp(logits)
+    return e / e.sum(axis=1, keepdims=True)
+
+
+def _fuse(p_clf: Any, p_desc: Any, alpha: float) -> Any:
+    """두 확률을 로그 공간에서 섞음 (기하평균). 모델 팀 fuse() 와 같은 계산."""
+    import numpy as np
+
+    eps = 1e-6
+    logp = (1 - alpha) * np.log(p_clf + eps) + alpha * np.log(p_desc + eps)
+    logp -= logp.max(axis=1, keepdims=True)
+    p = np.exp(logp)
+    return p / p.sum(axis=1, keepdims=True)
+
+
 def _image_features(img: Image.Image, model_name: str, max_patches: int) -> Any:
     """학습 코드 get_features() 와 같은 방식: 비율 유지 → 이미지 특징 → L2 정규화. 반환 shape (1, 768)."""
     import torch
@@ -101,19 +195,26 @@ def _image_features(img: Image.Image, model_name: str, max_patches: int) -> Any:
     return torch.nn.functional.normalize(feats, dim=-1).numpy()
 
 
-def _predict_with_model(img: Image.Image, ocr_text: str) -> dict[str, Any]:
+def _predict_with_model(img: Image.Image, ocr_text: str, alpha: float | None = None) -> dict[str, Any]:
+    """alpha: 설명 문장 반영 비율. None 이면 모델 파일 값 → DESC_ALPHA 순서로 사용 (0 이면 예전 방식)."""
     import numpy as np
 
     bundle = _load_bundle()
-    x = _image_features(img, bundle["model_name"], bundle["max_patches"])
+    image_feats = _image_features(img, bundle["model_name"], bundle["max_patches"])
+    x = image_feats
     if bundle["use_ocr"] and bundle["tfidf"] is not None:
         # 학습은 easyocr 글자, 여기는 Vision 의 ocr_text 를 씀 (글자 인식 결과가 조금 다를 수 있음)
         x = np.hstack([x, bundle["tfidf"].transform([ocr_text]).toarray()])
     clf = bundle["clf"]
-    proba = clf.predict_proba(x)[0]
-    idx = int(proba.argmax())
-    label = bundle["categories"][int(clf.classes_[idx])]
-    return {"category": to_category(label), "confidence": round(float(proba[idx]), 3)}
+    # predict_proba 열 순서(clf.classes_)를 LABEL_NAMES 순서로 맞춤 (설명 문장 확률과 섞기 위해)
+    proba = np.zeros((1, len(config.LABEL_NAMES)))
+    proba[:, [int(c) for c in clf.classes_]] = clf.predict_proba(x)
+    if alpha is None:
+        alpha = bundle.get("alpha", DESC_ALPHA)
+    if alpha > 0:
+        proba = _fuse(proba, _desc_proba(image_feats, bundle["model_name"]), alpha)
+    idx = int(proba[0].argmax())
+    return {"category": to_category(idx), "confidence": round(float(proba[0][idx]), 3)}
 
 
 def to_category(label: int | str) -> str:
