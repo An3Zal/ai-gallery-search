@@ -1,6 +1,7 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 import tensorflow as tf
+import numpy as np
 
 from tensorflow import keras
 from tensorflow.keras import layers, regularizers
@@ -21,7 +22,9 @@ dataset_info = {
     "food": 1,
     "travel": 2,
     "information": 3,
-    "coupon": 4
+    "coupon": 4,
+    "people": 5, 
+    "animal": 6
 }
 
 # 레이블 → 카테고리 이름 매핑
@@ -269,8 +272,120 @@ test_result = evaluate_model(
 # 10. 모델 저장
 # ==================================================
 
-MODEL_SAVE_PATH = "./TResNet_L_mlp_model.keras"
+# MODEL_SAVE_PATH = "./TResNet_L_mlp_model.keras"
 
-model.save(MODEL_SAVE_PATH)
+# model.save(MODEL_SAVE_PATH)
 
-print(f"Model Saved: {MODEL_SAVE_PATH}")
+# print(f"Model Saved: {MODEL_SAVE_PATH}")
+
+# ==================================================
+# 11. Integrated Gradients 함수 정의
+# ==================================================
+
+TOP_K = 20
+STEPS = 128
+MIN_SCORE = 0.5
+
+baseline = tf.zeros(X_train.shape[1], dtype=tf.float32)
+
+# Softmax 적용 전 Logit 추출
+feature_model = keras.Model(
+    inputs=model.inputs,
+    outputs=model.layers[-1].input
+)
+
+output_layer = model.layers[-1]
+
+
+def integrated_gradients(
+    X: pd.DataFrame,
+    label: int
+) -> np.ndarray:
+
+    inputs = tf.convert_to_tensor(
+        X.to_numpy(),
+        dtype=tf.float32
+    )
+
+    differences = inputs - baseline
+    gradient_sum = tf.zeros_like(inputs)
+
+    for alpha in (np.arange(STEPS) + 0.5) / STEPS:
+
+        interpolated = baseline + alpha * differences
+
+        with tf.GradientTape() as tape:
+            tape.watch(interpolated)
+
+            features = feature_model(interpolated, training=False)
+
+            logits = (
+                tf.matmul(features, output_layer.kernel)
+                + output_layer.bias
+            )
+
+            target = tf.reduce_sum(logits[:, label])
+
+        gradient_sum += tape.gradient(target, interpolated)
+
+    return (differences * gradient_sum / STEPS).numpy()
+
+
+# ==================================================
+# 12. 카테고리별 긍정적 기여 속성 분석
+# ==================================================
+
+importance_results = {}
+
+y_pred = model.predict(X_valid, verbose=0).argmax(axis=1)
+
+for category, label in dataset_info.items():
+
+    # 올바르게 분류된 이미지 추출
+    X_category = X_valid.loc[
+        (y_valid == label) & (y_pred == label)
+    ]
+
+    if X_category.empty:
+        continue
+
+    contributions = integrated_gradients(X_category, label)
+    values = X_category.to_numpy()
+
+    # 검출 점수가 높고 긍정적으로 기여한 속성만 선택
+    positive = np.where(
+        (values >= MIN_SCORE) & (contributions > 0),
+        contributions,
+        0
+    )
+
+    importance = pd.DataFrame({
+        "feature": X_category.columns,
+        "importance": positive.mean(axis=0),
+        "mean_score": values.mean(axis=0),
+        "detection_rate": (values >= MIN_SCORE).mean(axis=0)
+    })
+
+    importance = importance[
+        importance["importance"] > 0
+    ].sort_values(
+        "importance",
+        ascending=False
+    ).reset_index(drop=True)
+
+    importance_results[category] = importance
+
+    print(f"\n[{category.upper()}]")
+    print(importance.head(TOP_K).to_string(index=False))
+
+
+# ==================================================
+# 13. 카테고리별 대표 세부 속성 출력
+# ==================================================
+
+for category, importance in importance_results.items():
+
+    features = importance["feature"].head(TOP_K)
+
+    print(f"\n[{category.upper()}]")
+    print(", ".join(f'"{feature}"' for feature in features))
