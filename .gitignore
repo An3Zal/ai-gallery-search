@@ -146,6 +146,10 @@ rabbitmq-data/
 # ActiveMQ
 activemq-data/
 
+# Re:call
+data/
+CLAUDE.local.md
+
 # SageMath parsed files
 *.sage.py
 
@@ -221,3 +225,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 데이터 팀 학습 데이터 (labeling.py, resize_image.py 결과)
+dataset/
+labels.csv
+
+# 팀 공유용 문서 (커밋하지 않음)
+docs/
