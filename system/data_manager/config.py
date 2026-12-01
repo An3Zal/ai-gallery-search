@@ -42,7 +42,7 @@ METADATA_DIR = DATA_DIR / "metadata"   # 사진별 정보 (photo_id.json)
 INDEX_PATH = DATA_DIR / "index.json"   # 전체 사진 요약 목록 (빠른 조회용)
 
 MODEL_DIR = PROJECT_ROOT / "models"    # 모델 팀이 전달한 파일 위치
-CLASSIFIER_MODEL_PATH = MODEL_DIR / "photo_siglip.joblib"   # Train_cnn_siglip.py 결과
+CLASSIFIER_MODEL_PATH = MODEL_DIR / "photo_siglip.joblib"   # Train_vit_siglip.py 결과
 
 # ── 전처리 ───────────────────────────────────────────────
 MAX_IMAGE_SIDE = 1024                  # 긴 변 기준 리사이즈 (Vision 비용 절감)

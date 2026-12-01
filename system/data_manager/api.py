@@ -277,14 +277,14 @@ def apply_classification(photo_id: str, result: dict[str, Any]) -> bool:
     return True
 
 
-DETAIL_FIELDS = ("photo_id", "category", "taken_at", "location", "summary", "description", "keywords",
-                 "ocr_text", "is_screenshot")
+DETAIL_FIELDS = ("photo_id", "category", "confidence", "taken_at", "location", "summary", "description",
+                 "keywords", "ocr_text", "is_screenshot")
 
 
 def get_photo_detail(photo_id: str) -> dict[str, Any]:
     """
-    챗봇용 사진 상세 정보 (Function Calling). keywords·is_screenshot 은 김서현님 요청으로 추가 (11-30).
-    반환: {"photo_id", "category", "taken_at", "location", "summary", "description", "keywords",
+    챗봇용 사진 상세 정보 (Function Calling). keywords·is_screenshot·confidence 는 김서현님 검색 쪽에 맞춰 추가 (11-30).
+    반환: {"photo_id", "category", "confidence", "taken_at", "location", "summary", "description", "keywords",
            "ocr_text", "is_screenshot"}
     오류: PhotoError (없는 photo_id)
     """
@@ -311,7 +311,7 @@ CLASSIFY_PHOTO_TOOL = {
 GET_PHOTO_DETAIL_TOOL = {
     "type": "function",
     "name": "get_photo_detail",
-    "description": "사진 1장의 촬영일, 촬영 위치, 카테고리, 요약, 설명, 키워드, 사진 속 글자(OCR), "
+    "description": "사진 1장의 촬영일, 촬영 위치, 카테고리와 분류 신뢰도, 요약, 설명, 키워드, 사진 속 글자(OCR), "
                    "스크린샷 여부를 조회합니다. "
                    "특정 사진에 대한 질문이나 후속 질문에 답할 때 사용합니다.",
     "parameters": {

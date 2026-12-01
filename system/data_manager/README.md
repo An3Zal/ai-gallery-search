@@ -50,7 +50,7 @@ recall/
 ├── scripts/               # make_mock_data.py, reclassify_all.py
 ├── models/                # 모델 팀 전달 파일 (photo_siglip.joblib)
 └── data/                  # git 제외
-    ├── images/, test_images/   # 모델 팀 학습·평가 데이터 (Train_cnn_siglip.py)
+    ├── images/, test_images/   # 모델 팀 학습·평가 데이터 (Train_vit_siglip.py)
     └── recall/            # 이 모듈이 자동 생성
         ├── images/        # {photo_id}.jpg  전처리된 사진 (긴 변 1024px, JPEG)
         ├── metadata/      # {photo_id}.json 사진별 전체 정보
@@ -126,7 +126,7 @@ from system.data_manager import (
 | `delete_photo(photo_id)` | str | `True` / 없으면 `False` | | 박종완 |
 | `update_category(photo_id, category)` | str, `config.ALL_CATEGORIES` 중 하나 | 바뀐 PhotoRecord + `abs_image_path` | `PhotoError` | 박종완 (상세 화면 카테고리 수정) |
 | `classify_photo(photo_id)` | str | `{"photo_id", "category", "confidence"}` | `PhotoError` | 김서현 (Function Calling) |
-| `get_photo_detail(photo_id)` | str | `{"photo_id", "category", "taken_at", "location", "summary", "description", "keywords", "ocr_text", "is_screenshot"}` | `PhotoError` | 김서현 (Function Calling) |
+| `get_photo_detail(photo_id)` | str | `{"photo_id", "category", "confidence", "taken_at", "location", "summary", "description", "keywords", "ocr_text", "is_screenshot"}` | `PhotoError` | 김서현 (Function Calling) |
 
 - **사진은 폴더 경로로 등록해요** (11-30 UI 결정). 사용자가 `C:\Users\EZ\Pictures\Saved Pictures` 같은 경로를 입력하면 그 안(하위 폴더 포함) 사진을 등록·분류해요. 웹앱은 사용자 PC에서 실행(`streamlit run`)하는 걸 전제로 해요.
   - 같은 경로를 다시 넣으면 새로 생긴 사진만 등록해요. 이미 등록된 사진은 원본 경로(`source_path`)로 건너뛰고, 다른 경로에 있는 같은 사진은 해시로 중복 처리돼서 API 비용이 다시 들지 않아요.
@@ -204,7 +204,7 @@ register_photo(file)
 ## 7. 다른 팀과의 약속
 
 - **모델학습/평가 팀**
-  - 분류는 SigLIP 2 NaFlex 이미지 특징(768차원) + 로지스틱 회귀 (main의 `Train_cnn_siglip.py`). 라벨은 데이터 팀 `labeling.py` 번호(0~4)를 그대로 따를게요.
+  - 분류는 SigLIP 2 NaFlex 이미지 특징(768차원) + 로지스틱 회귀 (main의 `Train_vit_siglip.py`). 라벨은 데이터 팀 `labeling.py` 번호(0~4)를 그대로 따를게요.
   - 받을 것: `photo_siglip.joblib` (`clf`, `tfidf`, `categories`, `model_name`, `max_patches`, `use_ocr`, `threshold`). 카테고리 순서와 미분류 기준값(현재 0.6)은 이 파일 안의 값을 그대로 써요.
   - 입력 전처리는 학습 코드 `load_pil()`과 같게 맞춰요: EXIF 회전 보정 → 투명 배경은 흰 배경 → RGB, 비율 유지(`max_num_patches`). `resize_image.py`의 224×224는 쓰지 않아요.
   - 분류는 등록 때 저장한 이미지(긴 변 1024px JPEG)로 해요. 학습 사진과 해상도가 달라도 NaFlex가 `max_num_patches`에 맞춰 줄여서 영향이 작아요.
