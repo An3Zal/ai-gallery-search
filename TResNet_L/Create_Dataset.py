@@ -13,7 +13,9 @@ dataset_info = {
     "food": 1,
     "travel": 2,
     "information": 3,
-    "coupon": 4
+    "coupon": 4,
+    "people": 5,
+    "animal": 6
 }
 
 
