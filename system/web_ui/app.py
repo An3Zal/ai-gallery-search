@@ -137,11 +137,11 @@ def render_gallery(photos: list[dict], key: str) -> None:
         first = max(1, min(page - 2, page_count - 4))
         numbers = list(range(first, min(first + 5, page_count + 1)))
         targets = [("«", 1, page == 1), ("‹", page - 1, page == 1)]
-        targets += [(str(n), n, n == page) for n in numbers]
+        targets += [(str(n), n, False) for n in numbers]
         targets += [("›", page + 1, page == page_count), ("»", page_count, page == page_count)]
-        for i, (col, (label, target, disabled)) in enumerate(zip(st.columns(len(targets)), targets)):
-            with col:
-                if st.button(label, key=f"nav_{key}_{i}", disabled=disabled, width="stretch",
+        with st.container(horizontal=True, horizontal_alignment="center", gap="small", key=f"pager_{key}"):
+            for i, (label, target, disabled) in enumerate(targets):
+                if st.button(label, key=f"nav_{key}_{i}", disabled=disabled, width="content",
                              type="primary" if label == str(page) else "secondary"):
                     st.session_state[page_key] = target
                     st.rerun()
