@@ -6,6 +6,8 @@ False 이면 models/photo_siglip.joblib 로 사진을 분류합니다 (torch, tr
 
     사진 → SigLIP 2 이미지 특징(768차원, L2 정규화) → (use_ocr 이면 TF-IDF 글자 특징) → 로지스틱 회귀
          └→ 카테고리 설명 문장(DESC)과의 유사도 → 두 확률을 DESC_ALPHA 비율로 섞음 (12-01 모델 팀 추가)
+    멀티 뷰 (12-02, 모델 파일 multi_view=True): 세로로 긴 사진(세로/가로 ≥ tall_ratio)은
+         [전체, 위 절반, 아래 절반] 3개 특징을 이어 붙임(2304차원), 일반 사진은 전체 특징을 3번 복사
 
 전처리·특징 추출은 main 의 Train_vit_siglip.py, DESC 보정은 SigLIP/Predictor_siglip.py 와 같게 맞춥니다.
 모델 팀 코드가 바뀌면 여기를 맞추세요. (문장 처리에 sentencepiece 필요)
@@ -28,6 +30,8 @@ _MOCK_RULES = {
     "information": ["강의", "공부", "레시피", "일정", "슬라이드", "문서", "블로그", "요리법"],
     "coupon": ["기프티콘", "바코드", "쿠폰", "교환권", "유효기간", "할인권"],
     "fashion": ["코트", "옷", "신발", "운동화", "스니커즈", "코디", "패션", "니트", "청바지", "가방"],
+    "people": ["셀카", "인물", "단체사진", "친구", "가족", "사람", "얼굴"],
+    "animal": ["강아지", "고양이", "반려동물", "동물", "새", "동물원"],
 }
 
 # 카테고리 설명 문장 (main SigLIP/Predictor_siglip.py 의 DESC 그대로, 키는 영어 라벨)
@@ -43,7 +47,7 @@ DESC = {
         "카카오톡 선물하기 교환권 화면",
     ],
     "fashion": [
-        "a person wearing a stylish outfit",
+        "a full-body photo focusing on a stylish outfit",
         "a clothing store with clothes on hangers and shelves",
         "a shop displaying caps, shoes, and bags",
         "a screenshot of an online clothing store with many outfit photos",
@@ -60,19 +64,35 @@ DESC = {
     ],
     "information": [
         "a screenshot of a timetable with many rows of departure times",
-        "a photo of a document, notes, or a textbook page",
+        "a monthly calendar table with weekdays at the top and a short list of text in each date box",
+        "a photo of a document, a textbook page, or handwritten study notes",
         "a screenshot of a news article or a web page",
         "a slide or a chart with text and numbers",
         "a screenshot of a notice or an announcement with long text",
-        "a photo of handwritten study notes",
     ],
     "travel": [
         "a travel photo of scenery or a landmark",
         "a photo of a beach, mountains, or a city view",
         "a photo of a hotel room with a bed",
         "a screenshot of a hotel booking app with room photos and check-in dates",
-        "a photo taken at an airport or from an airplane window",
+        "a phone screen of an accommodation booking page with star ratings, reviews, dates, and a price",
         "a photo of a famous tourist attraction",
+    ],
+    "people": [
+        "a selfie of a person's face",
+        "a close-up portrait photo of a person",
+        "a group photo of friends smiling together",
+        "a family photo with parents and children",
+        "a candid photo of people talking or laughing",
+        "a portrait of a person outdoors with a blurred background",
+    ],
+    "animal": [
+        "a photo of a pet dog or cat",
+        "a close-up photo of a cute puppy or kitten",
+        "a photo of a wild animal in nature",
+        "a photo of birds or fish in a zoo or an aquarium",
+        "a photo of a pet sleeping at home",
+        "a photo of a farm animal such as a cow or a horse",
     ],
 }
 # 설명 문장 반영 비율 (0 = 학습 분류기만, 1 = 설명 문장만). 모델 팀 Predictor_siglip.py 의 ALPHA
@@ -161,14 +181,18 @@ def _desc_vectors(model_name: str) -> tuple[Any, float, float]:
 
 
 def _desc_proba(image_feats: Any, model_name: str) -> Any:
-    """사진 특징과 설명 문장의 유사도 → 카테고리별 확률 (LABEL_NAMES 순서)"""
+    """사진 특징과 설명 문장의 유사도 → 카테고리별 확률 (LABEL_NAMES 순서).
+    멀티 뷰(2304차원)면 보기 3개를 768차원씩 나눠 각각 계산한 뒤 평균 (모델 팀 desc_proba() 와 같음)."""
     import numpy as np
 
     vectors, scale, bias = _desc_vectors(model_name)
-    logits = (image_feats @ vectors.T) * scale + bias
+    n, dim = image_feats.shape
+    views = image_feats.reshape(n * (dim // 768), 768)
+    logits = (views @ vectors.T) * scale + bias
     logits -= logits.max(axis=1, keepdims=True)
     e = np.exp(logits)
-    return e / e.sum(axis=1, keepdims=True)
+    p = e / e.sum(axis=1, keepdims=True)
+    return p.reshape(n, dim // 768, -1).mean(axis=1)
 
 
 def _fuse(p_clf: Any, p_desc: Any, alpha: float) -> Any:
@@ -182,17 +206,34 @@ def _fuse(p_clf: Any, p_desc: Any, alpha: float) -> Any:
     return p / p.sum(axis=1, keepdims=True)
 
 
-def _image_features(img: Image.Image, model_name: str, max_patches: int) -> Any:
-    """학습 코드 get_features() 와 같은 방식: 비율 유지 → 이미지 특징 → L2 정규화. 반환 shape (1, 768)."""
+def _make_views(img: Image.Image, multi_view: bool, tall_ratio: float) -> list[Image.Image]:
+    """모델 팀 make_views() 와 같음: 세로로 긴 사진은 [전체, 위 절반, 아래 절반], 아니면 [전체]"""
+    w, h = img.size
+    if not multi_view or h / w < tall_ratio:
+        return [img]
+    return [img, img.crop((0, 0, w, h // 2)), img.crop((0, h // 2, w, h))]
+
+
+def _image_features(img: Image.Image, model_name: str, max_patches: int,
+                    multi_view: bool = False, tall_ratio: float = 1.5) -> Any:
+    """학습 코드와 같은 방식: 비율 유지 → 이미지 특징 → L2 정규화.
+    반환 shape: (1, 768), 멀티 뷰면 (1, 2304) (일반 사진은 같은 특징 3번 복사)."""
+    import numpy as np
     import torch
 
     model, processor = _load_siglip(model_name)
-    inputs = processor(images=[img], return_tensors="pt", max_num_patches=max_patches)
+    views = _make_views(img, multi_view, tall_ratio)
+    inputs = processor(images=views, return_tensors="pt", max_num_patches=max_patches)
     with torch.no_grad():
         out = model.get_image_features(**inputs)
     # transformers 버전에 따라 결과가 텐서 또는 객체로 나옴
     feats = out if isinstance(out, torch.Tensor) else out.pooler_output
-    return torch.nn.functional.normalize(feats, dim=-1).numpy()
+    feats = torch.nn.functional.normalize(feats, dim=-1).numpy()   # (보기 수, 768)
+    if not multi_view:
+        return feats[:1]
+    if len(feats) == 1:
+        feats = np.repeat(feats, 3, axis=0)
+    return feats.reshape(1, -1)
 
 
 def _predict_with_model(img: Image.Image, ocr_text: str, alpha: float | None = None) -> dict[str, Any]:
@@ -200,7 +241,8 @@ def _predict_with_model(img: Image.Image, ocr_text: str, alpha: float | None = N
     import numpy as np
 
     bundle = _load_bundle()
-    image_feats = _image_features(img, bundle["model_name"], bundle["max_patches"])
+    image_feats = _image_features(img, bundle["model_name"], bundle["max_patches"],
+                                  bundle.get("multi_view", False), bundle.get("tall_ratio", 1.5))
     x = image_feats
     if bundle["use_ocr"] and bundle["tfidf"] is not None:
         # 학습은 easyocr 글자, 여기는 Vision 의 ocr_text 를 씀 (글자 인식 결과가 조금 다를 수 있음)
@@ -218,7 +260,7 @@ def _predict_with_model(img: Image.Image, ocr_text: str, alpha: float | None = N
 
 
 def to_category(label: int | str) -> str:
-    """모델 출력 라벨(정수 0~4 또는 영어 이름 "coupon" 등)을 한국어 카테고리로 바꿉니다."""
+    """모델 출력 라벨(정수 0~6 또는 영어 이름 "coupon" 등)을 한국어 카테고리로 바꿉니다."""
     if isinstance(label, str) and label in config.CATEGORIES:
         return label
     if isinstance(label, str) and not label.isdigit():

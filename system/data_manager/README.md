@@ -16,7 +16,7 @@ python scripts/make_mock_data.py --reset   # 가짜 사진 22장 생성 + 등록
 | 스크립트 | 용도 |
 | --- | --- |
 | `scripts/make_mock_data.py --reset` | Mock 사진 22장 생성·등록 (`data/recall/`만 초기화, 모델 팀 데이터는 그대로) |
-| `scripts/reclassify_all.py` | 카테고리·모델이 바뀌었을 때 전체 재분류 (Vision 재호출 없음, 직접 고친 사진은 제외) |
+| `scripts/reclassify_all.py` | 카테고리·모델이 바뀌었을 때 전체 재분류 (Vision 재호출 없음, 직접 고친 사진은 제외). `--real`: 실제 모델, `--sync`: 검색 문서도 교체 |
 | `scripts/add_location_names.py` | 이미 등록된 사진에 촬영 위치 주소 채우기 (`--sync`면 검색 문서도 교체) |
 | `scripts/test_vision.py 사진.jpg` | 실제 Vision 단건 테스트. 저장 안 함, 비용 발생 |
 | `scripts/bulk_register.py 폴더 [--real] [--limit N]` | 폴더 사진 일괄 등록 + 장당 시간·토큰·예상 비용 측정. `--real`은 시작 전 확인 질문 |
@@ -34,14 +34,16 @@ python scripts/make_mock_data.py --reset   # 가짜 사진 22장 생성 + 등록
 | 2 | `travel` | `여행` | 여행지 풍경, 숙소, 교통, 예약 화면 |
 | 3 | `information` | `정보` | 학습 자료, 일정, 레시피 등 글이 중심인 이미지 |
 | 4 | `coupon` | `쿠폰` | 기프티콘, 쿠폰, 교환권 바코드 |
-| | | `미분류` | 모델 신뢰도가 기준값 미만일 때 (셀카, 반려동물 등). 기준값은 모델 파일의 `threshold` (현재 0.6), Mock은 config의 0.5 |
+| 5 | `people` | `인물` | 셀카, 단체사진, 가족·친구 사진 (12-02 추가) |
+| 6 | `animal` | `동물` | 반려동물, 야생동물, 동물원 (12-02 추가) |
+| | | `미분류` | 모델 신뢰도가 기준값 미만일 때. 기준값은 모델 파일의 `threshold` (현재 0.6), Mock은 config의 0.5 |
 
 - 카테고리는 `system/data_manager/config.py`의 `LABEL_NAMES`, `CATEGORY_DISPLAY`에만 정의돼 있어요. **값을 코드에 직접 쓰지 말고 불러 쓰세요.**
 - 모델 출력(번호 `4`나 이름 `"coupon"`)은 `classifier.to_category()`가 한국어 값으로 바꿔요.
   ```python
   from system.data_manager.config import CATEGORIES, ALL_CATEGORIES
   ```
-- 카테고리가 바뀌면 `config.py`를 수정한 뒤 `python scripts/reclassify_all.py`를 실행하면 돼요.
+- 카테고리가 바뀌면 `config.py`를 수정한 뒤 `python scripts/reclassify_all.py --real --sync`를 실행하면 돼요 (실제 모델로 재분류 + 검색 문서 교체, Mock 사진은 건너뜀).
 
 ## 2. 폴더 구조
 
@@ -136,7 +138,7 @@ from system.data_manager import (
   - 한 번에 등록할 최대 장수는 config `FOLDER_REGISTER_LIMIT` (기본 `None` = 폴더 전체)
   - ⚠️ 폴더의 사진이 전부 OpenAI로 전송돼요. 테스트는 개인정보가 없는 사진 폴더로만 해 주세요.
 - 지원 형식: jpg, jpeg, png, webp, bmp, heic, heif (아이폰 HEIC는 `pillow-heif`로 열어서 JPEG로 저장)
-- 사진 둘러보기는 5개 카테고리(`config.CATEGORIES`)로 보여 주고, **미분류는 "전체 보기"에서만** 보여요 (11-30 UI 결정).
+- 사진 둘러보기는 7개 카테고리(`config.CATEGORIES`)로 보여 주고, **미분류는 "전체 보기"에서만** 보여요 (11-30 UI 결정).
 - `update_category`로 고치면 `confidence=1.0`, `is_manual_category=True`로 저장되고, 이후 `reclassify_all.py`에서 바뀌지 않아요. 카테고리가 바뀌면 Vector Store도 같이 갱신돼요.
 - `PhotoError`의 메시지는 화면에 그대로 띄워도 되게 썼어요.
 - 날짜 필터는 촬영일(`taken_at`) 기준이고, 없으면 등록일 기준이에요.
@@ -166,7 +168,7 @@ if folder:
     except PhotoError as e:
         st.error(str(e))
 
-# 사진 둘러보기: 5개 카테고리 (미분류 제외) + 전체 보기
+# 사진 둘러보기: 7개 카테고리 (미분류 제외) + 전체 보기
 for tab, cat in zip(st.tabs(CATEGORIES + ["전체 보기"]), CATEGORIES + ["전체"]):
     with tab:
         cols = st.columns(4)
@@ -205,10 +207,11 @@ register_photo(file)
 ## 7. 다른 팀과의 약속
 
 - **모델학습/평가 팀**
-  - 분류는 SigLIP 2 NaFlex 이미지 특징(768차원) + 로지스틱 회귀 (main의 `Train_vit_siglip.py`). 라벨은 데이터 팀 `labeling.py` 번호(0~4)를 그대로 따를게요.
+  - 분류는 SigLIP 2 NaFlex 이미지 특징(768차원) + 로지스틱 회귀 (main의 `Train_vit_siglip.py`). 라벨은 데이터 팀 `labeling.py` 번호(0~6)를 그대로 따를게요.
   - 받을 것: `photo_siglip.joblib` (`clf`, `tfidf`, `categories`, `model_name`, `max_patches`, `use_ocr`, `threshold`). 카테고리 순서와 미분류 기준값(현재 0.6)은 이 파일 안의 값을 그대로 써요.
   - 12-01 설명 문장(DESC) 보정 반영: main `SigLIP/Predictor_siglip.py`처럼 분류기 확률과 "카테고리 설명 문장"과의 유사도 확률을 `DESC_ALPHA`(0.5) 비율로 섞어요 (추가 학습 없음, joblib은 그대로). `DESC`·`DESC_ALPHA`는 `classifier.py`에 복사해 두었고, 모델 파일에 `desc`·`alpha`가 들어 있으면 그 값을 우선 써요. 모델 팀이 문장이나 비율을 바꾸면 `classifier.py`도 맞춰 주세요. 문장 처리에 `sentencepiece` 필요.
   - 성능 비교: `python scripts/compare_classifier.py 폴더 --detail` (파일 이름이 카테고리 이름으로 시작하는 사진만, 예: `맛집3.jpg`). 12-01 테스트 52장: ALPHA 0 → 정확도 88.5%·Macro F1 0.667, ALPHA 0.5 → 94.2%·0.851. 정보 사진은 쿠폰으로 가는 경우가 늘어남 (1/4).
+  - 12-02 7개 카테고리 모델 반영 (모델 팀 `feature/model-siglip2&&TResNet-L`): 인물·동물 DESC 추가, **멀티 뷰**(모델 파일 `multi_view=True`: 세로/가로 ≥ `tall_ratio` 1.5 인 사진은 [전체, 위 절반, 아래 절반] 특징을 이어 붙여 2304차원, 일반 사진은 3번 복사, 설명 문장 확률은 보기별 평균). 모델 팀 `Predictor_siglip.py`와 확률 일치 확인. 테스트 70장(인물 11·동물 7 포함): ALPHA 0.5 → 정확도 90.0%·Macro F1 0.785, **정보 4장이 모두 쿠폰으로** 감 (모델 팀에 전달)
   - 입력 전처리는 학습 코드 `load_pil()`과 같게 맞춰요: EXIF 회전 보정 → 투명 배경은 흰 배경 → RGB, 비율 유지(`max_num_patches`). `resize_image.py`의 224×224는 쓰지 않아요.
   - 분류는 등록 때 저장한 이미지(긴 변 1024px JPEG)로 해요. 학습 사진과 해상도가 달라도 NaFlex가 `max_num_patches`에 맞춰 줄여서 영향이 작아요.
   - Vision 분석 결과(description, keywords, ocr_text)는 검색 전용이라 학습에는 필요 없어요.

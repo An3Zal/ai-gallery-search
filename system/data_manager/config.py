@@ -11,16 +11,17 @@ from pathlib import Path
 
 # ── 카테고리 ──────────────────────────────────────────────
 # 데이터수집/전처리 팀 기준 (labeling.py 라벨 + 노션 "진행 방향" 한국어 이름). 이름은 항상 그 팀 기준을 따릅니다.
-# 리스트 순서 = 정수 라벨 (fashion=0 ... coupon=4). 모델 출력 번호와 같으니 순서를 바꾸지 마세요.
-# 바뀌면 이 두 값만 고치고 scripts/reclassify_all.py 를 실행하세요.
-LABEL_NAMES = ["fashion", "food", "travel", "information", "coupon"]
+# 리스트 순서 = 정수 라벨 (fashion=0 ... animal=6). 모델 출력 번호와 같으니 순서를 바꾸지 마세요.
+# 바뀌면 이 두 값만 고치고 scripts/reclassify_all.py --sync 를 실행하세요.
+# 12-02: 인물(people=5)·동물(animal=6) 추가 (labeling.py, 모델 팀 7개 카테고리 모델)
+LABEL_NAMES = ["fashion", "food", "travel", "information", "coupon", "people", "animal"]
 CATEGORY_DISPLAY = {"fashion": "패션", "food": "맛집", "travel": "여행",
-                    "information": "정보", "coupon": "쿠폰"}
+                    "information": "정보", "coupon": "쿠폰", "people": "인물", "animal": "동물"}
 
 # 저장·화면에 쓰는 한국어 카테고리 (라벨 순서와 같음)
 CATEGORIES = [CATEGORY_DISPLAY[name] for name in LABEL_NAMES]
 
-# 모델 신뢰도가 기준보다 낮을 때 붙이는 값 (셀카, 반려동물, 풍경 등)
+# 모델 신뢰도가 기준보다 낮을 때 붙이는 값 (어느 카테고리인지 확신이 없는 사진)
 UNCLASSIFIED = "미분류"
 UNCLASSIFIED_LABEL = "unclassified"    # 모델 팀 코드의 미분류 이름
 

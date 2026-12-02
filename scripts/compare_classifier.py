@@ -57,6 +57,8 @@ def macro_f1(pairs: list[tuple[str, str]]) -> float:
 
 
 def main() -> None:
+    # 윈도우 콘솔(cp949)에서 한글·기호가 깨지거나 오류 나지 않게
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="ALPHA 별 분류 성능 비교")
     parser.add_argument("folders", nargs="+", type=Path)
     parser.add_argument("--alphas", nargs="+", type=float, default=[0.0, 0.3, 0.5, 0.7])

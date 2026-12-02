@@ -20,7 +20,8 @@ from system.data_manager import config, register_photo  # noqa: E402
 
 # 키는 영어 라벨 (한국어 이름이 바뀌어도 그대로 동작)
 COLORS = {"food": (244, 162, 97), "travel": (42, 157, 143), "information": (138, 145, 160),
-          "fashion": (231, 111, 140), "coupon": (233, 196, 106), "unclassified": (180, 180, 180)}
+          "fashion": (231, 111, 140), "coupon": (233, 196, 106), "people": (120, 144, 230),
+          "animal": (150, 110, 80), "unclassified": (180, 180, 180)}
 
 
 def fake_image(category: str, n: int) -> bytes:
