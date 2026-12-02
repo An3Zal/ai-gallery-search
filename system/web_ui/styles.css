@@ -1,8 +1,8 @@
-
 /* ==================================================
-   Gallery AI - UI 디자인 개선
+   Gallery AI - 통합 UI 스타일
    ================================================== */
 
+/* 1. 공통 디자인 변수 */
 :root {
     --primary: #26384d;
     --primary-hover: #354e69;
@@ -15,21 +15,57 @@
     --shadow: 0 4px 16px rgba(23, 36, 54, 0.04);
 }
 
-/* 전체 화면 */
+/* ==================================================
+   2. 전체 화면 및 기본 설정
+   ================================================== */
+
+html,
+body,
+.stApp {
+    font-family: "Pretendard", "Malgun Gothic",
+                 "Apple SD Gothic Neo", sans-serif;
+    color: var(--text);
+}
+
 .stApp {
     background: var(--background);
 }
 
+/* Streamlit 기본 인터페이스 숨김 */
+[data-testid="stHeader"],
+[data-testid="stToolbar"],
+[data-testid="stSidebar"] {
+    display: none;
+}
+
+#MainMenu,
+footer {
+    visibility: hidden;
+}
+
+/* 전체 콘텐츠 영역 */
 .block-container {
     max-width: 1440px;
     padding: 40px 48px 64px;
 }
 
-/* 제목 및 텍스트 */
-h1, h2, h3 {
+/* 공통 제목 */
+h1,
+h2,
+h3 {
     letter-spacing: -0.8px;
     color: var(--text);
 }
+
+/* 구분선 */
+hr {
+    border-color: var(--border);
+    opacity: 0.8;
+}
+
+/* ==================================================
+   3. 대시보드 상단 소개
+   ================================================== */
 
 .dashboard-welcome {
     margin-bottom: 24px;
@@ -38,48 +74,200 @@ h1, h2, h3 {
 .dashboard-welcome h1 {
     font-size: 30px;
     font-weight: 800;
+    letter-spacing: -1.2px;
+    margin: 0 0 8px;
+    padding: 0;
 }
 
 .dashboard-welcome p {
+    color: var(--muted);
     font-size: 14px;
     line-height: 1.7;
+    margin: 0;
 }
 
-/* 메인 배너 */
+/* ==================================================
+   4. 대시보드 메인 배너
+   ================================================== */
+
 .st-key-dashboard_hero {
+    background:
+        radial-gradient(
+            circle at 90% 15%,
+            rgba(111, 153, 206, 0.25),
+            transparent 45%
+        ),
+        linear-gradient(
+            115deg,
+            #142338,
+            #203e63
+        );
+
     padding: 36px 40px;
     border-radius: 20px;
     margin-bottom: 24px;
     box-shadow: 0 8px 24px rgba(20, 35, 56, 0.08);
 }
 
+.hero-eyebrow {
+    color: #a9c6e8;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    margin-bottom: 14px;
+}
+
 .hero-heading {
+    color: #ffffff;
     font-size: clamp(30px, 3vw, 44px);
-    line-height: 1.35;
+    font-weight: 800;
     letter-spacing: -1.6px;
+    line-height: 1.35;
+    margin-bottom: 14px;
 }
 
 .hero-description {
+    color: #d1dceb;
     font-size: 14px;
     line-height: 1.7;
     margin-bottom: 24px;
 }
 
-.st-key-dashboard_hero button {
+/* 갤러리 진입 버튼 */
+.st-key-dashboard_hero [data-testid="stButton"] button {
+    background: #ffffff;
+    color: var(--text);
+    border: none;
     border-radius: 10px;
-    transition: background 0.18s ease;
+    font-weight: 700;
+    min-height: 44px;
+    padding: 8px 20px;
+
+    transition:
+        background 0.18s ease,
+        color 0.18s ease;
 }
 
-.st-key-dashboard_hero button:hover {
+.st-key-dashboard_hero [data-testid="stButton"] button:hover {
     background: #eaf0f7;
     color: var(--primary);
 }
 
-/* 사진 폴더 설정 영역 */
+/* ==================================================
+   5. 메인 배너 사진 및 돋보기 일러스트
+   ================================================== */
+
+.hero-art {
+    position: relative;
+    height: 215px;
+}
+
+.art-circle {
+    position: absolute;
+    width: 200px;
+    height: 200px;
+    border-radius: 50%;
+    background: #ffffff0d;
+    left: 50%;
+    top: 5px;
+    transform: translateX(-50%);
+}
+
+.art-photo {
+    position: absolute;
+    width: 142px;
+    height: 112px;
+    border: 7px solid #e6edf6;
+    border-radius: 12px;
+    overflow: hidden;
+
+    background: linear-gradient(
+        160deg,
+        #c3d9e9,
+        #83a6c6
+    );
+
+    box-shadow: 0 12px 24px #0003;
+}
+
+.art-photo-one {
+    top: 25px;
+    left: calc(50% - 120px);
+    transform: rotate(-13deg);
+}
+
+.art-photo-two {
+    top: 62px;
+    left: calc(50% - 18px);
+    transform: rotate(11deg);
+}
+
+.art-photo i {
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    background: #f4d9a4;
+    border-radius: 50%;
+    top: 12px;
+    right: 17px;
+}
+
+.art-photo b {
+    position: absolute;
+    width: 100%;
+    height: 75%;
+    bottom: 0;
+    background: #527c97;
+
+    clip-path: polygon(
+        0 100%,
+        0 65%,
+        30% 15%,
+        58% 67%,
+        78% 36%,
+        100% 85%,
+        100% 100%
+    );
+}
+
+.art-photo-two b {
+    background: #7598ab;
+}
+
+.art-search {
+    position: absolute;
+    width: 65px;
+    height: 65px;
+    border: 6px solid #ffffff;
+    border-radius: 50%;
+    background: #1d395bbf;
+    top: 117px;
+    left: calc(50% - 18px);
+    box-shadow: 0 6px 18px #0003;
+}
+
+.art-search::after {
+    content: "";
+    position: absolute;
+    width: 10px;
+    height: 37px;
+    background: #ffffff;
+    border-radius: 6px;
+    transform: rotate(-45deg);
+    top: 48px;
+    left: 48px;
+}
+
+/* ==================================================
+   6. 사진 폴더 설정 영역
+   ================================================== */
+
 .st-key-photo_folder_panel {
-    padding: 24px;
-    border-radius: var(--radius);
+    background: var(--surface);
     border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-bottom: 18px;
     box-shadow: var(--shadow);
     gap: 12px;
 }
@@ -87,43 +275,88 @@ h1, h2, h3 {
 .st-key-photo_folder_panel .folder-title {
     font-size: 16px;
     font-weight: 700;
+    color: var(--text);
+    margin: 0;
 }
 
 .st-key-photo_folder_panel .folder-summary {
     font-size: 14px;
     font-weight: 600;
     line-height: 1.6;
+    color: var(--text);
+    margin: 0;
 }
 
-/* 공통 버튼 */
+.st-key-photo_folder_panel h3 {
+    font-size: 22px;
+    padding-top: 0;
+}
+
+.st-key-photo_folder_panel [data-testid="stButton"] button p {
+    white-space: nowrap;
+}
+
+/* ==================================================
+   7. 공통 버튼 디자인
+   ================================================== */
+
 [data-testid="stButton"] button,
 [data-testid="stFormSubmitButton"] button {
     min-height: 44px;
     border-radius: 10px;
     font-weight: 600;
+
     transition:
         background 0.18s ease,
         border-color 0.18s ease,
         box-shadow 0.18s ease;
 }
 
+/* 기본 네이비 버튼 */
+button[kind="primary"],
+[data-testid="stBaseButton-primary"],
+[data-testid="stBaseButton-primaryFormSubmit"] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+}
+
+/* 기본 버튼 호버 */
 button[kind="primary"]:not(:disabled):hover,
+[data-testid="stBaseButton-primary"]:not(:disabled):hover,
 [data-testid="stBaseButton-primaryFormSubmit"]:not(:disabled):hover {
     background: var(--primary-hover);
     border-color: var(--primary-hover);
-    color: white;
+    color: #ffffff;
 }
 
-button[kind="secondary"]:not(:disabled):hover {
+/* 보조 버튼 호버 */
+button[kind="secondary"]:not(:disabled):hover,
+[data-testid="stBaseButton-secondary"]:not(:disabled):hover {
     background: #f0f4f8;
     border-color: #b9c7d6;
     color: var(--primary);
 }
 
-/* 입력창 */
+/* 비활성화 버튼 */
+button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* 키보드 접근성 */
+button:focus-visible {
+    outline: 2px solid #7891ad;
+    outline-offset: 3px;
+}
+
+/* ==================================================
+   8. 입력창 및 선택창
+   ================================================== */
+
 [data-testid="stTextInput"] [data-baseweb="input"],
 [data-testid="stSelectbox"] [data-baseweb="select"] > div {
-    background: white;
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 10px;
     min-height: 44px;
@@ -134,12 +367,23 @@ button[kind="secondary"]:not(:disabled):hover {
     box-shadow: 0 0 0 3px rgba(38, 56, 77, 0.07);
 }
 
-/* 갤러리 상단 로고 */
+/* ==================================================
+   9. 갤러리 상단 로고 및 제목
+   ================================================== */
+
+.brand-name {
+    font-size: 29px;
+    font-weight: 800;
+    letter-spacing: -1.2px;
+    color: var(--primary);
+}
+
+/* 로고 버튼 */
 .st-key-brand_home button {
-    min-height: 0;
-    padding: 0;
     background: transparent;
     border: none;
+    padding: 0;
+    min-height: 0;
     box-shadow: none;
 }
 
@@ -155,13 +399,40 @@ button[kind="secondary"]:not(:disabled):hover {
     border: none;
 }
 
+.st-key-brand_home button:hover p {
+    opacity: 0.75;
+}
+
 .brand-description {
     font-size: 13px;
     color: var(--muted);
     margin-top: 4px;
 }
 
-/* AI 검색창 */
+.search-heading {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -1.3px;
+    line-height: 1.3;
+    margin: 6px 0 10px;
+    padding: 0;
+}
+
+.search-description {
+    font-size: 15px;
+    color: var(--muted);
+    margin: 0 0 12px;
+}
+
+/* ==================================================
+   10. AI 검색창
+   ================================================== */
+
+[data-testid="stForm"] {
+    border: none;
+    padding: 0;
+}
+
 .st-key-ai_search_form [data-baseweb="input"] {
     min-height: 52px;
     border-radius: 12px;
@@ -172,7 +443,10 @@ button[kind="secondary"]:not(:disabled):hover {
     border-radius: 12px;
 }
 
-/* 카테고리 선택 버튼 */
+/* ==================================================
+   11. 카테고리 및 기간 필터
+   ================================================== */
+
 [data-testid="stSegmentedControl"] button {
     min-height: 38px;
     border-radius: 8px;
@@ -182,10 +456,19 @@ button[kind="secondary"]:not(:disabled):hover {
 [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
     background: var(--primary);
     border-color: var(--primary);
-    color: white;
+    color: #ffffff;
 }
 
-/* 갤러리 전체 영역 */
+[data-testid="stExpander"] {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+/* ==================================================
+   12. 갤러리 결과 영역
+   ================================================== */
+
 div[class*="st-key-results_panel_"] {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -194,13 +477,17 @@ div[class*="st-key-results_panel_"] {
     box-shadow: var(--shadow);
 }
 
-/* 개별 사진 카드 */
+/* ==================================================
+   13. 개별 사진 카드
+   ================================================== */
+
 div[class*="st-key-photo_card_"] {
-    background: white;
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
     padding: 12px;
     margin-bottom: 14px;
+
     transition:
         border-color 0.18s ease,
         box-shadow 0.18s ease;
@@ -216,6 +503,7 @@ div[class*="st-key-photo_card_"]:hover {
     border-radius: 10px;
 }
 
+/* 이미지 표시 영역 통일 */
 div[class*="st-key-photo_card_"] img {
     width: 100%;
     aspect-ratio: 1 / 1;
@@ -223,7 +511,7 @@ div[class*="st-key-photo_card_"] img {
     background: #f1f4f8;
 }
 
-/* 사진 카테고리 */
+/* 사진 카테고리 라벨 */
 .photo-category {
     display: inline-block;
     background: #edf2f7;
@@ -235,17 +523,18 @@ div[class*="st-key-photo_card_"] img {
     margin: 10px 0 8px;
 }
 
-/* 사진 설명 */
+/* 사진 설명: 최대 2줄 */
 .photo-summary {
     color: var(--text);
     font-size: 14px;
     line-height: 1.5;
     height: 3em;
+    margin-bottom: 6px;
     overflow: hidden;
+
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
-    margin-bottom: 6px;
 }
 
 /* 사진 파일명 */
@@ -258,48 +547,77 @@ div[class*="st-key-photo_card_"] img {
     text-overflow: ellipsis;
 }
 
-/* 사진 보기 버튼 */
+/* 사진 카드 캡션 */
+div[class*="st-key-photo_card_"] [data-testid="stCaptionContainer"] {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 사진 상세 보기 버튼 */
 div[class*="st-key-photo_card_"] button {
     min-height: 36px;
     border-radius: 8px;
     font-size: 13px;
 }
 
-/* 페이지 번호 */
+/* ==================================================
+   14. 페이지네이션
+   ================================================== */
+
 div[class*="st-key-pager_"] button {
-    min-width: 32px;
     min-height: 32px;
+    min-width: 32px;
+    padding: 0 6px;
     border-radius: 7px;
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #6b7280;
 }
 
-div[class*="st-key-pager_"] button[kind="primary"] {
+div[class*="st-key-pager_"] button p {
+    font-size: 15px;
+}
+
+div[class*="st-key-pager_"] button:hover p {
+    color: var(--primary);
+}
+
+/* 현재 페이지 강조 */
+div[class*="st-key-pager_"] button[kind="primary"],
+div[class*="st-key-pager_"] [data-testid="stBaseButton-primary"] {
     background: #eaf0f7 !important;
+    color: var(--primary);
 }
 
-div[class*="st-key-pager_"] button[kind="primary"] p {
-    text-decoration: none;
+div[class*="st-key-pager_"] button[kind="primary"] p,
+div[class*="st-key-pager_"] [data-testid="stBaseButton-primary"] p {
+    color: var(--primary);
     font-weight: 800;
+    text-decoration: none;
 }
 
-/* 기간 필터 */
-[data-testid="stExpander"] {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: 12px;
+div[class*="st-key-pager_"] button:disabled p {
+    color: #d1d5db;
 }
 
-/* 분석 진행률 */
+/* ==================================================
+   15. 분석 진행률 및 상태 안내
+   ================================================== */
+
 [data-testid="stProgress"] [role="progressbar"] {
     border-radius: 10px;
 }
 
 /* 검색 결과가 없는 경우 */
 .empty-state {
-    background: #ffffff;
-    border: 1px dashed #cbd5e1;
-    border-radius: 16px;
+    text-align: center;
     padding: 70px 24px;
     color: var(--muted);
+    background: var(--surface);
+    border: 1px dashed #cbd5e1;
+    border-radius: 16px;
     font-size: 14px;
     line-height: 1.9;
 }
@@ -309,22 +627,17 @@ div[class*="st-key-pager_"] button[kind="primary"] p {
     border-radius: 18px;
 }
 
-/* 구분선 */
-hr {
-    border-color: var(--border);
-    opacity: 0.8;
-}
+/* ==================================================
+   16. 반응형 디자인 - 태블릿
+   ================================================== */
 
-/* 키보드 접근성 */
-button:focus-visible {
-    outline: 2px solid #7891ad;
-    outline-offset: 3px;
-}
-
-/* 작은 화면 */
 @media (max-width: 900px) {
     .block-container {
         padding: 28px 24px 40px;
+    }
+
+    .hero-heading {
+        font-size: 32px;
     }
 
     .st-key-dashboard_hero {
@@ -335,6 +648,10 @@ button:focus-visible {
         padding: 16px;
     }
 }
+
+/* ==================================================
+   17. 반응형 디자인 - 모바일
+   ================================================== */
 
 @media (max-width: 640px) {
     .block-container {
@@ -355,6 +672,10 @@ button:focus-visible {
 
     .hero-art {
         display: none;
+    }
+
+    .search-heading {
+        font-size: 28px;
     }
 
     .st-key-photo_folder_panel {
