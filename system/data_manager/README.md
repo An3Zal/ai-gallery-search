@@ -207,9 +207,9 @@ register_photo(file)
 ## 7. 다른 팀과의 약속
 
 - **모델학습/평가 팀**
-  - 분류는 SigLIP 2 NaFlex 이미지 특징(768차원) + 로지스틱 회귀 (main의 `Train_vit_siglip.py`). 라벨은 데이터 팀 `labeling.py` 번호(0~6)를 그대로 따를게요.
+  - 분류는 SigLIP 2 NaFlex 이미지 특징(768차원) + 로지스틱 회귀 (모델 팀 브랜치 `feature/model-siglip2&&TResNet-L`의 `SigLIP/Train_vit_siglip.py`, main에는 모델 코드 없음). 라벨은 데이터 팀 `labeling.py` 번호(0~6)를 그대로 따를게요.
   - 받을 것: `photo_siglip.joblib` (`clf`, `tfidf`, `categories`, `model_name`, `max_patches`, `use_ocr`, `threshold`). 카테고리 순서와 미분류 기준값(현재 0.6)은 이 파일 안의 값을 그대로 써요.
-  - 12-01 설명 문장(DESC) 보정 반영: main `SigLIP/Predictor_siglip.py`처럼 분류기 확률과 "카테고리 설명 문장"과의 유사도 확률을 `DESC_ALPHA`(0.5) 비율로 섞어요 (추가 학습 없음, joblib은 그대로). `DESC`·`DESC_ALPHA`는 `classifier.py`에 복사해 두었고, 모델 파일에 `desc`·`alpha`가 들어 있으면 그 값을 우선 써요. 모델 팀이 문장이나 비율을 바꾸면 `classifier.py`도 맞춰 주세요. 문장 처리에 `sentencepiece` 필요.
+  - 12-01 설명 문장(DESC) 보정 반영: 모델 팀 브랜치 `SigLIP/Predictor_siglip.py`처럼 분류기 확률과 "카테고리 설명 문장"과의 유사도 확률을 `DESC_ALPHA`(0.5) 비율로 섞어요 (추가 학습 없음, joblib은 그대로). `DESC`·`DESC_ALPHA`는 `classifier.py`에 복사해 두었고, 모델 파일에 `desc`·`alpha`가 들어 있으면 그 값을 우선 써요. 모델 팀이 문장이나 비율을 바꾸면 `classifier.py`도 맞춰 주세요. 문장 처리에 `sentencepiece` 필요.
   - 성능 비교: `python scripts/compare_classifier.py 폴더 --detail` (파일 이름이 카테고리 이름으로 시작하는 사진만, 예: `맛집3.jpg`). 12-01 테스트 52장: ALPHA 0 → 정확도 88.5%·Macro F1 0.667, ALPHA 0.5 → 94.2%·0.851. 정보 사진은 쿠폰으로 가는 경우가 늘어남 (1/4).
   - 12-02 7개 카테고리 모델 반영 (모델 팀 `feature/model-siglip2&&TResNet-L`): 인물·동물 DESC 추가, **멀티 뷰**(모델 파일 `multi_view=True`: 세로/가로 ≥ `tall_ratio` 1.5 인 사진은 [전체, 위 절반, 아래 절반] 특징을 이어 붙여 2304차원, 일반 사진은 3번 복사, 설명 문장 확률은 보기별 평균). 모델 팀 `Predictor_siglip.py`와 확률 일치 확인. 테스트 70장(인물 11·동물 7 포함): ALPHA 0.5 → 정확도 90.0%·Macro F1 0.785, **정보 4장이 모두 쿠폰으로** 감 (모델 팀에 전달)
   - 입력 전처리는 학습 코드 `load_pil()`과 같게 맞춰요: EXIF 회전 보정 → 투명 배경은 흰 배경 → RGB, 비율 유지(`max_num_patches`). `resize_image.py`의 224×224는 쓰지 않아요.

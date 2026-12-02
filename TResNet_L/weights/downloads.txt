@@ -1,2 +1,0 @@
-pip install -U huggingface_hub
-hf download weilulobster/EMMA-classifier-weights ML_Decoder/tresnet_l.pth --local-dir ./weights

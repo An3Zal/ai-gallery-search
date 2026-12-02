@@ -9,7 +9,8 @@ False 이면 models/photo_siglip.joblib 로 사진을 분류합니다 (torch, tr
     멀티 뷰 (12-02, 모델 파일 multi_view=True): 세로로 긴 사진(세로/가로 ≥ tall_ratio)은
          [전체, 위 절반, 아래 절반] 3개 특징을 이어 붙임(2304차원), 일반 사진은 전체 특징을 3번 복사
 
-전처리·특징 추출은 main 의 Train_vit_siglip.py, DESC 보정은 SigLIP/Predictor_siglip.py 와 같게 맞춥니다.
+전처리·특징 추출은 모델 팀 브랜치 "feature/model-siglip2&&TResNet-L" 의 SigLIP/Train_vit_siglip.py,
+DESC 보정·멀티 뷰는 같은 브랜치의 SigLIP/Predictor_siglip.py 와 같게 맞춥니다 (main 에는 모델 코드 없음).
 모델 팀 코드가 바뀌면 여기를 맞추세요. (문장 처리에 sentencepiece 필요)
 
 반환 형식: {"category": str, "confidence": float}
@@ -34,7 +35,7 @@ _MOCK_RULES = {
     "animal": ["강아지", "고양이", "반려동물", "동물", "새", "동물원"],
 }
 
-# 카테고리 설명 문장 (main SigLIP/Predictor_siglip.py 의 DESC 그대로, 키는 영어 라벨)
+# 카테고리 설명 문장 (모델 팀 브랜치 SigLIP/Predictor_siglip.py 의 DESC 그대로, 키는 영어 라벨)
 # 학습 데이터에 부족한 장면(옷가게, 경기 티켓, 시간표 등)을 SigLIP 의 사진↔문장 지식으로 보완 (추가 학습 없음)
 # 모델 파일에 "desc", "alpha" 가 들어 있으면 그 값을 우선 사용
 DESC = {
