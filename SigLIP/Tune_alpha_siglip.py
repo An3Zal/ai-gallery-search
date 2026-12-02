@@ -1,6 +1,6 @@
 # 설명 문장 반영 비율(ALPHA) 고르기
 # 기존 사진(공개 데이터, 직접 수집)은 정확도가 유지되고, 헷갈리는 사진(hard_test)은 좋아지는 값을 찾음
-# 필요: features_siglip.npz, photo_siglip.joblib, Predictor_siglip.py (같은 폴더)
+# 필요: features_siglip.npz (멀티 뷰면 features_siglip_mv.npz), photo_siglip.joblib, Predictor_siglip.py (같은 폴더)
 # (선택) data/hard_test/<정답 카테고리>/  ← 학습에 안 넣은 헷갈리는 사진 (옷가게, 경기 티켓, 기차 시간표 등)
 import os
 import numpy as np
@@ -20,7 +20,8 @@ def label_of(path):
 
 
 # ① 학습 때 저장한 사진 벡터 불러오기 (SigLIP 다시 안 돌림)
-data = np.load("features_siglip.npz", allow_pickle=True)
+cache_file = "features_siglip_mv.npz" if P.MULTI_VIEW else "features_siglip.npz"   # 학습 때 쓴 특징 파일
+data = np.load(cache_file, allow_pickle=True)
 paths, feats = list(data["paths"]), data["feats"].astype(np.float32)
 labels = [label_of(p) for p in paths]
 keep = [i for i, l in enumerate(labels) if l]
