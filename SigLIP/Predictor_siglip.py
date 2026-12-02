@@ -8,12 +8,17 @@
 #   → {'category': 'fashion', 'probability': 0.81, 'top2': [('fashion', 0.81), ('travel', 0.12)],
 #      'clf_top': ('travel', 0.92), 'desc_top': ('fashion', 0.97)}
 #   → 확률이 임계값보다 낮으면 {'category': 'unclassified', ...}
-# ※ 문장 처리에 필요: python -m pip install sentencepiece protobuf
+# ※ 필요: python -m pip install sentencepiece protobuf pillow-heif (아이폰 HEIC 사진용)
 import os
 import numpy as np
 import joblib
 import torch
 from PIL import Image, ImageOps
+try:
+    from pillow_heif import register_heif_opener
+    register_heif_opener()                      # PIL이 HEIC(아이폰 사진)도 열 수 있게 등록
+except ImportError:
+    print("※ pillow-heif가 없어서 HEIC 사진은 열 수 없어요 (python -m pip install pillow-heif)")
 from transformers import AutoModel, AutoImageProcessor, AutoTokenizer
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))     # 이 파일이 있는 폴더 기준으로 파일 찾기
@@ -24,44 +29,56 @@ clf = saved["clf"]
 CATEGORIES = saved["categories"]
 MAX_PATCHES = saved["max_patches"]
 THRESHOLD = saved.get("threshold", 0.6)                    # 최고 확률이 이 값보다 낮으면 미분류
+MULTI_VIEW = saved.get("multi_view", False)                # 학습 때와 같은 특징 방식 (멀티 뷰)
+TALL_RATIO = saved.get("tall_ratio", 1.5)
 UNCLASSIFIED = "unclassified"
 
 # 설명 문장을 얼마나 반영할지 (0 = 학습 분류기만, 1 = 설명 문장만)
 # → Tune_alpha_siglip.py로 직접 수집 사진 정확도가 유지되는 값을 골라서 넣기
 ALPHA = 0.5
 
-# 카테고리 설명 문장 (영어, 카테고리 이름은 학습 모델과 똑같이)
+# 카테고리 설명 문장 (카테고리 이름은 학습 모델과 똑같이, 카테고리당 6문장으로 균형)
 # 학습 데이터에 부족한 장면을 문장으로 설명해 두면, 그런 사진이 들어와도 알아차릴 수 있음
 DESC = {
     "coupon": [
         "a mobile coupon or gift card with a barcode",
         "a mobile ticket for a concert or a sports game",
         "a paper receipt with prices and a total",
-        "a discount voucher on a phone screen",
+        "a screenshot of a gift voucher in a messaging app",
+        "a mobile exchange voucher with a round 'purchase confirmed' stamp",
+        "카카오톡 선물하기 교환권 화면",
     ],
     "fashion": [
-        "a person wearing a stylish outfit",
+        "a full-body photo focusing on a stylish outfit",
         "a clothing store with clothes on hangers and shelves",
         "a shop displaying caps, shoes, and bags",
-        "a screenshot of an online clothing store",
+        "a screenshot of an online clothing store with many outfit photos",
+        "a close-up photo of a jacket, dress, or sneakers",
+        "a mirror selfie showing today's outfit",
     ],
     "food": [
         "a photo of food on a plate",
         "a photo of a meal at a restaurant",
-        "a screenshot of a restaurant menu or a food review",
         "a photo of a cafe drink and dessert",
+        "a screenshot of a restaurant menu with dish names and prices",
+        "a screenshot of a restaurant review with food photos and star ratings",
+        "a photo of Korean side dishes on a table",
     ],
     "information": [
-        "a screenshot of a train or bus timetable",
-        "a screenshot of a table with times and prices",
-        "a photo of a document, notes, or a textbook page",
+        "a screenshot of a timetable with many rows of departure times",
+        "a monthly calendar table with weekdays at the top and a short list of text in each date box",
+        "a photo of a document, a textbook page, or handwritten study notes",
         "a screenshot of a news article or a web page",
+        "a slide or a chart with text and numbers",
+        "a screenshot of a notice or an announcement with long text",
     ],
     "travel": [
         "a travel photo of scenery or a landmark",
         "a photo of a beach, mountains, or a city view",
         "a photo of a hotel room with a bed",
-        "a screenshot of a hotel booking app",
+        "a screenshot of a hotel booking app with room photos and check-in dates",
+        "a phone screen of an accommodation booking page with star ratings, reviews, dates, and a price",
+        "a photo of a famous tourist attraction",
     ],
     "people": [
         "a selfie of a person's face",
@@ -70,6 +87,14 @@ DESC = {
         "a family photo with parents and children",
         "a candid photo of people talking or laughing",
         "a portrait of a person outdoors with a blurred background",
+    ],
+    "animal": [
+        "a photo of a pet dog or cat",
+        "a close-up photo of a cute puppy or kitten",
+        "a photo of a wild animal in nature",
+        "a photo of birds or fish in a zoo or an aquarium",
+        "a photo of a pet sleeping at home",
+        "a photo of a farm animal such as a cow or a horse",
     ],
 }
 assert set(DESC) == set(CATEGORIES), f"DESC 키를 카테고리와 똑같이 맞추세요: {CATEGORIES}"
@@ -114,20 +139,37 @@ def load_pil(path):
     return im.convert("RGB")
 
 
+def make_views(img):
+    """학습 때와 같은 멀티 뷰: 세로로 긴 사진은 [전체, 위 절반, 아래 절반], 아니면 [전체]"""
+    w, h = img.size
+    if not MULTI_VIEW or h / w < TALL_RATIO:
+        return [img]
+    return [img, img.crop((0, 0, w, h // 2)), img.crop((0, h // 2, w, h))]
+
+
 def embed_image(img):
-    """사진 → 768차원 벡터 (학습 때와 같은 L2 정규화)"""
-    inputs = processor(images=[img], return_tensors="pt", max_num_patches=MAX_PATCHES)
+    """사진 → 특징 (학습 때와 같은 방식: 멀티 뷰면 보기 3개를 이어 붙인 2304차원, 아니면 768차원)"""
+    views = make_views(img)
+    inputs = processor(images=views, return_tensors="pt", max_num_patches=MAX_PATCHES)
     with torch.no_grad():
         feat = to_vector(siglip.get_image_features(**inputs))
-    return torch.nn.functional.normalize(feat, dim=-1).numpy()     # (1, 768)
+    feat = torch.nn.functional.normalize(feat, dim=-1).numpy()     # (보기 수, 768)
+    if not MULTI_VIEW:
+        return feat[:1]                                            # (1, 768)
+    if len(feat) == 1:
+        feat = np.repeat(feat, 3, axis=0)                          # 일반 사진은 3번 복사 (학습과 동일)
+    return feat.reshape(1, -1)                                     # (1, 2304)
 
 
 def desc_proba(x):
-    """사진 벡터와 카테고리 설명 문장의 유사도 → 확률 (x: (N, 768))"""
-    logits = (x @ DESC_VECS.T) * SCALE + BIAS                       # SigLIP 방식 점수
+    """사진 벡터와 카테고리 설명 문장의 유사도 → 확률 (x: (N, 768) 또는 멀티 뷰 (N, 2304))"""
+    n, d = x.shape
+    v = x.reshape(n * (d // 768), 768)                             # 보기별 768차원으로 나누기
+    logits = (v @ DESC_VECS.T) * SCALE + BIAS                       # SigLIP 방식 점수
     logits -= logits.max(axis=1, keepdims=True)
     e = np.exp(logits)
-    return e / e.sum(axis=1, keepdims=True)
+    p = e / e.sum(axis=1, keepdims=True)
+    return p.reshape(n, d // 768, -1).mean(axis=1)                 # 보기들의 평균 확률
 
 
 def fuse(p_clf, p_desc, alpha=ALPHA):
