@@ -2,6 +2,7 @@
 """사진 폴더 설정 및 메인 대시보드 화면."""
 
 from pathlib import Path
+import os
 import tkinter as tk
 from tkinter import filedialog
 
@@ -16,6 +17,34 @@ UI_DIR = Path(__file__).resolve().parent
 # ==================================================
 # 윈도우 폴더 선택 창
 # ==================================================
+def get_default_photo_path() -> str:
+    """현재 Windows 사용자의 사진 폴더를 탐색한다."""
+    home = Path.home()
+    # Windows에서 실제로 지정된 사진 폴더(OneDrive 리디렉션 포함)를 우선 사용.
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, "My Pictures")
+            folder = Path(os.path.expandvars(value))
+            if folder.is_dir():
+                return str(folder)
+        except (OSError, ValueError):
+            pass
+
+    onedrive = Path(os.getenv("OneDrive") or home / "OneDrive")
+    for folder in (
+        onedrive / "사진", onedrive / "Pictures",
+        home / "Pictures", home / "사진",
+    ):
+        if folder.is_dir():
+            return str(folder)
+    return ""
+
+
 def select_folder() -> str:
     root = tk.Tk()
 
@@ -87,6 +116,7 @@ def set_photo_folder(raw: str) -> None:
     )
 
     # 이미 모두 분석된 폴더면 화면을 그릴 때 바로 갤러리로 이동 (콜백 안에서는 페이지를 바꿀 수 없음)
+    st.session_state.pop("go_gallery", None)
     if scan["total"] and not scan["new"]:
         st.session_state.go_gallery = True
 
@@ -144,6 +174,28 @@ def open_gallery() -> None:
 
     st.switch_page(str(UI_DIR / "app.py"))
 
+def start_gallery() -> None:
+    """기본 사진 폴더를 자동 설정하고 갤러리로 이동한다."""
+    try:
+        current_path = st.session_state.get("photo_path", "")
+
+        if not current_path or not Path(current_path).is_dir():
+            current_path = get_default_photo_path()
+
+        if not current_path:
+            st.session_state.folder_error = (
+               "기본 사진 폴더를 찾을 수 없습니다. 폴더를 직접 선택해 주세요."
+            )
+            return
+
+        set_photo_folder(current_path)
+
+        # 사진 분석 여부와 관계없이 갤러리로 바로 이동
+        st.session_state.go_gallery = True
+
+    except Exception as error:
+        st.session_state.folder_error = services.format_error(error)
+        st.session_state.pop("folder_message", None)
 
 # 사진 1장 처리 예상 시간(초): AI 모드는 Vision + Vector Store 색인 실측 약 15초, 로컬 모드는 분류만 약 2초
 SECONDS_PER_PHOTO_AI = 15
@@ -304,7 +356,7 @@ def render_folder_settings(
                     st.session_state.gallery_page = 1
 
                     # 실패한 사진이 없으면 바로 갤러리로 이동 (실패가 있으면 이유를 보도록 이 화면에 머묾)
-                    if not result["failed"]:
+                    if not result["failed"] and not result["remaining"]:
                         st.session_state.flash_message = f"{result['registered']}장 분석 완료"
                         st.session_state.pop("registration_result", None)
                         open_gallery()
@@ -424,12 +476,12 @@ def render_dashboard() -> None:
                     '</p>'
                 )
 
-                # 기존 검색 화면으로 바로 이동
-                if st.button(
+                # 기본 사진 폴더 자동 설정 및 갤러리 진입
+                st.button(
                     "사진 갤러리 보기 →",
                     key="start_search",
-                ):
-                    open_gallery()
+                    on_click=start_gallery,
+                )
 
             with right:
 
