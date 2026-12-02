@@ -11,7 +11,9 @@ dataset_info = {
     'food': ('dataset/food (popular restaurant) dataset', 1),
     'travel': ('dataset/travel dataset', 2),
     'information': ('dataset/information dataset', 3),
-    'coupon': ('dataset/coupon dataset', 4)
+    'coupon': ('dataset/coupon dataset', 4),
+    'people' : ('dataset/people dataset', 5),
+    'animal' : ('dataset/animal dataset', 6)
 }
 
 # 라벨링할 이미지 파일 확장자 지정
