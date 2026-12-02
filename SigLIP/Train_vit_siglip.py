@@ -1,4 +1,6 @@
 # 사진 대분류 분류 모델 학습 및 평가 (SigLIP 2 NaFlex 특징 + 로지스틱 회귀)
+# 멀티 뷰: 세로로 긴 캡처는 전체 + 위 절반 + 아래 절반 특징을 이어 붙여 사용 (768 × 3 = 2304차원)
+#          → 큰 사진 하나가 화면 전체 판단을 덮어 버리는 문제 완화 (예: 숙소 예약 캡처 속 음식 사진)
 #
 # [데이터 구조]
 #   labels.csv                       ← 공개 데이터 정답 (image_name, category, label)
@@ -13,9 +15,7 @@
 #        → 직접 수집 사진도 섞어서 학습 (개선 모델, 카테고리별 가중치 균형)
 #        → ① 직접 수집 사진 평가 (5묶음 교차검증)  ② 공개 데이터 테스트 20% 평가  ③ unknown 사진 확률 확인
 #        → ④ 임계값 분석 (최고 확률이 임계값보다 낮으면 '미분류') → 저장
-#
-# [설치] python -m pip install torch transformers pillow scikit-learn joblib matplotlib seaborn
-#        (OCR 사용 시) python -m pip install easyocr
+
 import os
 import numpy as np
 import pandas as pd
@@ -24,6 +24,11 @@ import seaborn as sns
 import joblib
 import torch
 from PIL import Image, ImageOps
+try:
+    from pillow_heif import register_heif_opener
+    register_heif_opener()                      # PIL이 HEIC(아이폰 사진)도 열 수 있게 등록
+except ImportError:
+    print("※ pillow-heif가 없어서 HEIC 사진은 열 수 없어요 (python -m pip install pillow-heif)")
 from sklearn.model_selection import train_test_split, GridSearchCV, StratifiedKFold
 from sklearn.base import clone
 from sklearn.pipeline import Pipeline
@@ -49,9 +54,11 @@ UNKNOWN_TH = 0.6          # 임계값: 최고 확률이 이 값보다 낮으면 
 TH_CANDIDATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9]   # 임계값 분석에서 비교할 후보
 UNCLASSIFIED = "unclassified"   # 미분류 카테고리 이름
 USE_OCR = False            # True로 바꾸면 사진 속 글자(OCR)도 특징으로 사용 (easyocr 설치 필요, 5000장이면 몇 시간 걸림)
-FEATURE_CACHE = "features_siglip.npz"   # 특징 저장 파일 (중간에 꺼져도 이어서 진행)
+MULTI_VIEW = True          # True: 세로로 긴 사진은 전체 + 위 절반 + 아래 절반을 따로 보고 특징을 이어 붙임
+TALL_RATIO = 1.5           # 세로 ÷ 가로가 이 값 이상이면 "세로로 긴 캡처"로 보고 나눔
+FEATURE_CACHE = "features_siglip_mv.npz" if MULTI_VIEW else "features_siglip.npz"   # 특징 저장 파일 (방식이 다르면 다른 파일)
 OCR_CACHE = "ocr_texts.csv"
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".jfif", ".heic", ".heif")   # 사진으로 인식할 확장자 (대소문자 무관)
 SEED = 42
 
 
@@ -93,6 +100,23 @@ def save_cache(cache):
     np.savez(FEATURE_CACHE, paths=np.array(list(cache), dtype=object), feats=np.array(list(cache.values())))
 
 
+def make_views(img):
+    """멀티 뷰: 세로로 긴 사진은 [전체, 위 절반, 아래 절반], 아니면 [전체]"""
+    w, h = img.size
+    if not MULTI_VIEW or h / w < TALL_RATIO:
+        return [img]
+    return [img, img.crop((0, 0, w, h // 2)), img.crop((0, h // 2, w, h))]
+
+
+def join_views(vecs):
+    """보기별 768차원 벡터 → 하나의 특징으로 (멀티 뷰면 3개를 이어 붙여 2304차원, 보기가 1개면 3번 복사)"""
+    if not MULTI_VIEW:
+        return vecs[0]
+    if len(vecs) == 1:
+        vecs = vecs * 3                               # 일반 사진은 전체 특징을 3번 (차원 맞추기)
+    return np.concatenate(vecs)
+
+
 def get_features(paths, cache):
     """캐시에 없는 사진만 SigLIP 2로 특징 추출 (20배치마다 중간 저장)"""
     todo = [p for p in paths if p not in cache]
@@ -109,11 +133,19 @@ def get_features(paths, cache):
                 print(f"  [건너뜀] 열 수 없는 사진: {p} ({e})")
         if not imgs:
             continue
-        inputs = processor(images=imgs, return_tensors="pt", max_num_patches=MAX_PATCHES)  # 비율 유지
+        views, owner = [], []                         # 보기들과, 각 보기가 몇 번째 사진 것인지
+        for j, im in enumerate(imgs):
+            vs = make_views(im)
+            views += vs
+            owner += [j] * len(vs)
+        inputs = processor(images=views, return_tensors="pt", max_num_patches=MAX_PATCHES)  # 비율 유지
         with torch.no_grad():
             f = to_vector(model.get_image_features(**inputs))
-        f = torch.nn.functional.normalize(f, dim=-1).numpy()   # 길이를 1로 맞춤 (L2 정규화)
-        cache.update(zip(batch, f))
+        f = torch.nn.functional.normalize(f, dim=-1).numpy()   # 보기마다 길이를 1로 맞춤 (L2 정규화)
+        groups = [[] for _ in imgs]
+        for o, v in zip(owner, f):
+            groups[o].append(v)
+        cache.update(zip(batch, [join_views(g) for g in groups]))   # 사진 1장 = 특징 1줄
         print(f"  특징 추출: {min(i + BATCH_SIZE, len(todo))}/{len(todo)}장")
         if b % 20 == 0:
             save_cache(cache)                         # 중간 저장 (꺼져도 다음에 이어서 진행)
@@ -211,7 +243,7 @@ my_df = my_df[my_df["path"].isin(feat)].reset_index(drop=True)
 X_pub = np.array([feat[p] for p in df["path"]])
 X_my = np.array([feat[p] for p in my_df["path"]]) if len(my_df) else np.empty((0, X_pub.shape[1]))
 print(f"\n특징 준비 완료 → 공개 데이터 {X_pub.shape}, 직접 수집 {X_my.shape}")
-# → 결과: (사진 수, 768) 모양 = 사진 1장당 숫자 768개
+# → 결과: (사진 수, 768) 모양 = 사진 1장당 숫자 768개 (멀티 뷰면 2304개)
 
 
 # 4. 데이터 분리 (공개 데이터: 학습 80% / 테스트 20%, 카테고리 비율 유지)
@@ -272,7 +304,8 @@ def my_weights(y_add):
         return np.full(len(y_add), float(MY_WEIGHT))
     counts = np.bincount(y_add, minlength=len(CATEGORIES))       # 카테고리별 직접 수집 사진 수
     mean_cnt = counts[counts > 0].mean()                          # 사진이 있는 카테고리의 평균 장수
-    return MY_WEIGHT * mean_cnt / counts[y_add]                   # 많은 카테고리일수록 한 장당 가중치 ↓
+    w = MY_WEIGHT * mean_cnt / counts[y_add]
+    return np.minimum(w, MY_WEIGHT * 1.5)                 # 많은 카테고리일수록 한 장당 가중치 ↓
 
 
 def fit_mixed(X_add, y_add):
@@ -423,5 +456,7 @@ joblib.dump({
     "max_patches": MAX_PATCHES,
     "use_ocr": USE_OCR,
     "threshold": UNKNOWN_TH,              # 이 값보다 확률이 낮으면 미분류
+    "multi_view": MULTI_VIEW,             # 예측할 때도 같은 방식으로 특징을 만들기 위해 저장
+    "tall_ratio": TALL_RATIO,
 }, "photo_siglip.joblib")
 print("\n저장 완료: photo_siglip.joblib")
